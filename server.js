@@ -164,7 +164,7 @@ const GD_BASE = 'https://music-api.gdstudio.xyz/api.php';
 
 async function gdUrl(songId, quality = '740') {
   const url = `${GD_BASE}?types=url&source=netease&id=${encodeURIComponent(songId)}&br=${quality}`;
-  const data = await getJson(url, { timeout: 7000 });
+  const data = await getJson(url, { timeout: 4000 });
   return extractUrl(data);
 }
 
@@ -193,6 +193,92 @@ function extractUrl(data) {
 }
 
 const lyricCache = new Map();
+
+// ========== 完整版兜底：酷狗/酷我等平台同名歌曲 ==========
+// 网易云直连对 VIP/版权歌曲只给 30 秒试听；GD/LX 不可用时，
+// 按歌名+歌手在酷我精确匹配同名完整版，避免只能播 30s。
+
+function normalizeSongText(value) {
+  return String(value || '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .toLowerCase()
+    .replace(/[\s\-_·・,，.。:：;；'’"“”‘’()（）\[\]【】]/g, '');
+}
+
+function kuwoField(chunk, field) {
+  const m = chunk.match(new RegExp("'" + field + "':'([^']*)'"));
+  return m ? m[1] : '';
+}
+
+async function kuwoFullUrl(name, artist, quality) {
+  const cleanName = String(name || '').trim();
+  if (!cleanName) return '';
+  const artists = String(artist || '').split(/[\/、&＆,，]/).map((a) => a.trim()).filter(Boolean);
+  const wantName = normalizeSongText(cleanName);
+  const wantArtists = artists.map(normalizeSongText).filter(Boolean);
+  const keywords = [];
+  if (artists[0]) keywords.push(`${cleanName} ${artists[0]}`);
+  if (artists[1]) keywords.push(`${cleanName} ${artists[1]}`);
+  keywords.push(cleanName);
+  let best = null;
+  for (const keyword of keywords) {
+    const searchUrl = 'http://search.kuwo.cn/r.s?all=' + encodeURIComponent(keyword) +
+      '&ft=music&itemset=web_2013&client=kt&pn=0&rn=30&rformat=json&encoding=utf8';
+    const res = await requestText(searchUrl, { timeout: 8000 });
+    const chunks = String(res.body || '').split("},{'AARTIST'");
+    for (const chunk of chunks) {
+      const songName = kuwoField(chunk, 'SONGNAME') || kuwoField(chunk, 'NAME');
+      const songArtist = kuwoField(chunk, 'ARTIST');
+      const rid = kuwoField(chunk, 'MUSICRID');
+      const duration = parseInt(kuwoField(chunk, 'DURATION'), 10) || 0;
+      if (!rid || duration < 90) continue;
+      if (kuwoField(chunk, 'listen_fragment') === '1') continue;
+      const nName = normalizeSongText(songName);
+      const nArtist = normalizeSongText(songArtist);
+      const nameExact = nName === wantName;
+      const namePrefix = nName.startsWith(wantName);
+      if (!nameExact && !namePrefix) continue;
+      const artistHit = wantArtists.some((a) => nArtist.includes(a) || nName.includes(a));
+      if (wantArtists.length && !artistHit) continue;
+      const score = (nameExact ? 2 : 1) + (artistHit ? 1 : 0);
+      if (!best || score > best.score) best = { rid, score };
+    }
+    if (best && best.score >= 3) break;
+  }
+  if (!best) return '';
+  const br = String(quality) === '128' ? '128kmp3' : '320kmp3';
+  const play = await requestText(
+    `http://antiserver.kuwo.cn/anti.s?format=mp3&rid=${encodeURIComponent(best.rid)}&type=convert_url&br=${br}`,
+    { timeout: 8000 }
+  );
+  const url = String(play.body || '').trim();
+  return url.startsWith('http') ? fixHttpUrl(url) : '';
+}
+
+async function resolvePlayUrl(songId, quality, name, artist) {
+  const fallbackChain = quality === '740' ? ['740', '320', '128'] : quality === '320' ? ['320', '128'] : ['128'];
+  for (const q of fallbackChain) {
+    const url = fixHttpUrl(await gdUrl(songId, q).catch(() => ''));
+    if (url && url.startsWith('http')) return url;
+  }
+  // 酷我同名完整版（GD 不可用时避免网易云 30 秒试听）
+  try {
+    const url = await kuwoFullUrl(name, artist, quality);
+    if (url) return url;
+  } catch {}
+  // LX Music API 兜底（Render 免费实例冷启动慢，给足超时）
+  try {
+    const lxData = await getJson(`https://lxmusicapi.onrender.com/url/wy/${encodeURIComponent(songId)}/320k`, {
+      headers: LX_REQUEST_KEY ? { 'X-Request-Key': LX_REQUEST_KEY } : {},
+      timeout: 15000,
+    });
+    const url = fixHttpUrl(extractUrl(lxData) || '');
+    if (url && url.startsWith('http')) return url;
+  } catch {}
+  // 最后才是网易云直连（部分歌曲只有 30 秒试听）
+  return `https://music.163.com/song/media/outer/url?id=${encodeURIComponent(songId)}.mp3`;
+}
 
 function extractLyric(data) {
   if (!data || typeof data !== 'object') return '';
@@ -527,25 +613,7 @@ async function handleApi(req, res, pathname, query) {
       res.end('缺少歌曲 ID');
     } else {
       try {
-        // 音质降级链：flac(740) → 320k → 128k → 网易直连
-        const fallbackChain = (quality === '740') ? ['740', '320', '128'] : (quality === '320' ? ['320', '128'] : ['128']);
-        let cdnUrl = '';
-        for (const q of fallbackChain) {
-          cdnUrl = fixHttpUrl(await gdUrl(songId, q).catch(() => ''));
-          if (cdnUrl && cdnUrl.startsWith('http')) break;
-        }
-        // GD 全部失败，用 LX Music API 兜底
-        if (!cdnUrl) {
-          try {
-            const lxData = await getJson(`https://lxmusicapi.onrender.com/url/wy/${encodeURIComponent(songId)}/320k`, {
-              headers: LX_REQUEST_KEY ? { 'X-Request-Key': LX_REQUEST_KEY } : {},
-              timeout: 5000,
-            });
-            cdnUrl = extractUrl(lxData);
-          } catch {}
-        }
-        // LX API 也失败，用网易云直连最后兜底
-        if (!cdnUrl) cdnUrl = `https://music.163.com/song/media/outer/url?id=${encodeURIComponent(songId)}.mp3`;
+        const cdnUrl = await resolvePlayUrl(songId, quality, query.get('name') || '', query.get('artist') || '');
         if (cdnUrl && cdnUrl.startsWith('http')) {
           res.writeHead(302, { ...CORS, Location: cdnUrl });
           res.end();
@@ -583,21 +651,8 @@ async function handleApi(req, res, pathname, query) {
     if (!id) { res.writeHead(400, CORS); res.end('缺少歌曲 ID'); }
     else {
       try {
-        const fallbackChain = (quality === '740') ? ['740', '320', '128'] : (quality === '320' ? ['320', '128'] : ['128']);
-        let cdnUrl = '';
-        for (const q of fallbackChain) {
-          cdnUrl = fixHttpUrl(await gdUrl(id, q).catch(() => ''));
-          if (cdnUrl && cdnUrl.startsWith('http')) break;
-        }
-        if (!cdnUrl) {
-          try {
-            const lxData = await getJson(`https://lxmusicapi.onrender.com/url/wy/${encodeURIComponent(id)}/320k`, {
-              headers: LX_REQUEST_KEY ? { 'X-Request-Key': LX_REQUEST_KEY } : {}, timeout: 5000,
-            });
-            cdnUrl = extractUrl(lxData);
-          } catch {}
-        }
-        if (!cdnUrl) cdnUrl = `https://music.163.com/song/media/outer/url?id=${encodeURIComponent(id)}.mp3`;
+        const nameParts = name.split(' - ');
+        const cdnUrl = await resolvePlayUrl(id, quality, nameParts[0] || '', nameParts.slice(1).join(' - ') || '');
         if (cdnUrl && cdnUrl.startsWith('http')) {
           const origWriteHead = res.writeHead.bind(res);
           res.writeHead = function (code, headers) {
