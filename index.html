@@ -317,45 +317,75 @@
     .lyric-overlay {
       position: fixed;
       inset: 0;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
       z-index: 50;
       display: none;
       align-items: center;
       justify-content: center;
+      overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: none;
     }
     .lyric-overlay.show { display: flex; }
     .lyric-fullscreen {
       position: fixed;
       inset: 0;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
       display: flex;
       flex-direction: column;
       align-items: center;
       z-index: 51;
-      overflow-x: hidden;
+      overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: none;
+      background: #000;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
     }
-    /* ===== 歌词页：视频背景 ===== */
-    .lyric-fullscreen { background: #10131f; }
-    .lyric-fullscreen::before {
-      content: ''; position: absolute; inset: -20%; z-index: 0; pointer-events: none;
-      background:
-        radial-gradient(45% 35% at 25% 30%, rgba(232,135,58,.55), transparent 70%),
-        radial-gradient(40% 32% at 78% 22%, rgba(90,120,255,.5), transparent 70%),
-        radial-gradient(50% 40% at 60% 85%, rgba(255,77,106,.38), transparent 70%),
-        linear-gradient(160deg, #171b30, #241a2e 55%, #10131f);
-      animation: lyricBgMove 14s ease-in-out infinite alternate;
-    }
-    @keyframes lyricBgMove {
-      from { transform: translate3d(-2%, -1%, 0) scale(1); filter: hue-rotate(0deg); }
-      to { transform: translate3d(2%, 2%, 0) scale(1.08); filter: hue-rotate(28deg); }
-    }
+    /* 歌词页视频背景：全机型铺满、居中裁切、不可滑动/拖动，无多余彩色底图 */
     .lyric-fullscreen .lyric-video {
-      position: absolute; inset: 0; z-index: 0;
-      width: 100%; height: 100%;
+      position: absolute;
+      top: 0; left: 0;
+      z-index: 0;
+      width: 100%;
+      height: 100%;
+      min-width: 100%;
+      min-height: 100%;
       object-fit: cover;
+      object-position: center center;
       pointer-events: none;
+      touch-action: none;
+      -webkit-user-drag: none;
+      user-select: none;
+      transform: translateZ(0);
+      backface-visibility: hidden;
       opacity: 0;
       transition: opacity .8s ease;
+      background: #000;
     }
-    .lyric-fullscreen .lyric-video.playing { opacity: .92; }
+    .lyric-fullscreen .lyric-video.playing { opacity: 1; }
+    /* 视频上方只加一层中性暗色遮罩保证歌词可读，不引入其他色彩 */
+    .lyric-fullscreen::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      touch-action: none;
+      background: linear-gradient(180deg, rgba(0,0,0,.35), rgba(0,0,0,.15) 40%, rgba(0,0,0,.45));
+    }
+    /* 只有歌词列表本身可以上下滑，背景和页面都锁死 */
+    .lyric-body {
+      touch-action: pan-y;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+    }
+    .lyric-center, .lyric-seek, .lyric-controls { position: relative; z-index: 1; }
     /* ===== 歌词 3D 立体效果 ===== */
     .lyric-body { color: rgba(255,255,255,.3); }
     .lyric-line {
@@ -2566,6 +2596,11 @@
         });
         // 提前缓冲背景视频，打开歌词页时直接动起来
         try { v.load(); } catch (e) {}
+        // 锁死背景：歌词页里除歌词列表和进度条外，手指滑动一律不带动页面/视频
+        $('lyricOverlay').addEventListener('touchmove', function (e) {
+          if (e.target.closest && (e.target.closest('#lyricBody') || e.target.closest('.lyric-seek'))) return;
+          e.preventDefault();
+        }, { passive: false });
       })();
 
       // 同步加载本地缓存，加速首次渲染
