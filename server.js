@@ -666,6 +666,30 @@ try {
   if (saved && saved.cookie) neteaseAuth = saved;
 } catch {}
 function neteaseLoggedIn() { return Boolean(neteaseAuth && neteaseAuth.cookie); }
+function neAuthHeaders() {
+  return neteaseLoggedIn() ? { ...NETEASE_HEADERS, Cookie: neteaseAuth.cookie } : NETEASE_HEADERS;
+}
+function mapNeteaseSong(item) {
+  const al = item.al || item.album || {};
+  const ar = item.ar || item.artists || [];
+  return {
+    id: String(item.id), source: 'unified', provider: 'netease',
+    name: String(item.name || ''),
+    artist: ar.map((a) => a.name).filter(Boolean).join(' / '),
+    album: al.name || '', pic: fixHttpUrl(al.picUrl || ''),
+    pop: Number(item.pop || item.playCount || 0),
+    duration: Math.round(Number(item.dt || item.duration || 0) / 1000),
+    vip: Number(item.fee) === 1,
+  };
+}
+async function neteaseDailySongs() {
+  if (!neteaseLoggedIn()) return [];
+  try {
+    const data = await getJson('https://music.163.com/api/v3/discovery/recommend/songs', { headers: neAuthHeaders(), timeout: 6000 });
+    const list = (data && data.data && data.data.dailySongs) || [];
+    return list.map(mapNeteaseSong).filter((x) => x.id && x.name);
+  } catch { return []; }
+}
 function neAuthCookieValue() {
   return neteaseLoggedIn() ? Buffer.from(JSON.stringify(neteaseAuth)).toString('base64url') : '';
 }
@@ -753,10 +777,12 @@ async function neteaseQrCheck(key) {
   }
   return code;
 }
-async function neteaseVipUrl(songId) {
+async function neteaseVipUrl(songId, quality) {
   if (!neteaseLoggedIn()) return '';
   const headers = { Cookie: neteaseAuth.cookie };
+  const lossless = String(quality) === '740' || String(quality) === '999';
   const urls = [
+    ...(lossless ? [`https://music.163.com/api/song/enhance/player/url/v1?ids=${encodeURIComponent('[' + songId + ']')}&level=lossless&encodeType=flac`] : []),
     `https://music.163.com/api/song/enhance/player/url?id=${encodeURIComponent(songId)}&ids=${encodeURIComponent('[' + songId + ']')}&br=320000`,
     `https://music.163.com/api/song/enhance/player/url/v1?ids=${encodeURIComponent('[' + songId + ']')}&level=exhigh&encodeType=mp3`,
   ];
@@ -866,7 +892,7 @@ async function resolvePlayUrl(songId, quality, name, artist, duration) {
 async function resolvePlayUrlUncached(songId, quality, name, artist, duration) {
   // 网易云会员已登录：按歌曲ID直接取完整版，点哪首就是哪首
   if (neteaseLoggedIn()) {
-    const vipUrl = await neteaseVipUrl(songId).catch(() => '');
+    const vipUrl = await neteaseVipUrl(songId, quality).catch(() => '');
     if (vipUrl && vipUrl.startsWith('http')) return vipUrl;
   }
   // GD 接口限流且间歇 503：只快速试一次，失败立刻走兜底，避免歌曲迟迟不开始播放
@@ -905,17 +931,18 @@ function extractLyric(data) {
 async function gdLyric(songId) {
   const cached = lyricCache.get(songId);
   if (cached && cached.text && Date.now() - cached.time < 600000) return cached.text;
-  // GD 与网易云歌词并行竞速，谁先返回非空歌词用谁，网络差时也不干等
   const attempts = [
-    getJson(`https://music.163.com/api/song/lyric?id=${encodeURIComponent(songId)}&lv=1&kv=1&tv=-1`,
-      { headers: NETEASE_HEADERS, timeout: 8000 }).then(extractLyric).catch(() => ''),
+    getJson(`https://music.163.com/api/song/lyric?id=${encodeURIComponent(songId)}&lv=1&kv=1&tv=1`,
+      { headers: neAuthHeaders(), timeout: 8000 }).then((data) => ({
+        lyric: extractLyric(data),
+        tlyric: (data && data.tlyric && data.tlyric.lyric) || '',
+      })).catch(() => ({ lyric: '', tlyric: '' })),
     getJson(`${GD_BASE}?types=lyric&source=netease&id=${encodeURIComponent(songId)}`,
-      { timeout: 5000 }).then(extractLyric).catch(() => ''),
+      { timeout: 5000 }).then((data) => ({ lyric: extractLyric(data), tlyric: '' })).catch(() => ({ lyric: '', tlyric: '' })),
   ];
-  let text = '';
   const results = await Promise.all(attempts);
-  text = results.find((t) => t) || '';
-  if (text) {
+  const text = results.find((r) => r.lyric) || { lyric: '', tlyric: '' };
+  if (text.lyric) {
     if (lyricCache.size > 300) { const first = lyricCache.keys().next().value; lyricCache.delete(first); }
     lyricCache.set(songId, { time: Date.now(), text });
   }
@@ -989,7 +1016,7 @@ async function searchSongs(keyword) {
   // 并行拉取 3 页，速度提升 3 倍
   const baseUrl = 'https://music.163.com/api/cloudsearch/pc?type=1&s=' + encodeURIComponent(kw) + '&limit=100';
   const pages = await Promise.all([0, 100, 200].map((offset) =>
-    getJson(baseUrl + '&offset=' + offset, { headers: NETEASE_HEADERS, timeout: 6000 }).catch(() => null)
+    getJson(baseUrl + '&offset=' + offset, { headers: neAuthHeaders(), timeout: 6000 }).catch(() => null)
   ));
 
   const results = [];
@@ -1009,7 +1036,8 @@ async function searchSongs(keyword) {
         album: al.name || '',
         pic: fixHttpUrl(al.picUrl || ''),
         pop: Number(item.pop || item.playCount || 0),
-      duration: Math.round(Number(item.dt || 0) / 1000),
+        duration: Math.round(Number(item.dt || 0) / 1000),
+        vip: Number(item.fee) === 1,
       };
       if (!song.id || !song.name) continue;
       if (!isMatch(song)) continue;
@@ -1141,8 +1169,9 @@ async function handleApi(req, res, pathname, query) {
         playlistSongs('3778678').catch(() => []),    // 热歌榜
         playlistSongs('3779629').catch(() => []),    // 新歌榜
       ]);
+      const daily = await neteaseDailySongs();
       const isChinese = (s) => /[一-鿿]/.test(s.name || '');
-      const lists = [douyin.filter(isChinese), up.filter(isChinese), hot.filter(isChinese), newsongs.filter(isChinese)];
+      const lists = [daily, douyin.filter(isChinese), up.filter(isChinese), hot.filter(isChinese), newsongs.filter(isChinese)];
       const merged = [];
       const seen = new Set();
       const maxLen = Math.max(...lists.map((l) => l.length));
@@ -1169,7 +1198,8 @@ async function handleApi(req, res, pathname, query) {
     try {
       const cachedCat = searchCache.get(CATS_CACHE_KEY);
       if (cachedCat && Date.now() - cachedCat.time < CATS_CACHE_TTL) {
-        writeJson(res, 200, cachedCat.data);
+        const daily = await neteaseDailySongs();
+        writeJson(res, 200, daily.length ? [{ name: '每日推荐', id: 'daily', songs: daily }, ...cachedCat.data] : cachedCat.data);
         return true;
       }
       const categories = await Promise.all(SOURCE_INFO.hot.map(async (item) => {
@@ -1185,7 +1215,8 @@ async function handleApi(req, res, pathname, query) {
         return { name: item.name, id: item.id, songs: songs.slice(0, 200) };
       }));
       searchCache.set(CATS_CACHE_KEY, { time: Date.now(), data: categories });
-      writeJson(res, 200, categories);
+      const daily = await neteaseDailySongs();
+      writeJson(res, 200, daily.length ? [{ name: '每日推荐', id: 'daily', songs: daily }, ...categories] : categories);
     } catch {
       writeJson(res, 200, []);
     }
@@ -1197,7 +1228,7 @@ async function handleApi(req, res, pathname, query) {
     const id = String(query.get('id') || '').trim();
     if (!id) writeJson(res, 400, { error: '缺少歌曲 ID' });
     else {
-      try { writeJson(res, 200, { lyric: await gdLyric(id) }); }
+      try { writeJson(res, 200, await gdLyric(id)); }
       catch { writeJson(res, 200, { lyric: '' }); }
     }
     return true;

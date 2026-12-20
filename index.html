@@ -1304,7 +1304,9 @@
     .xy-top.show { display:block; }
     .toast { border-radius:999px; box-shadow:0 14px 34px rgba(60,70,110,.25); }
     @media (max-width:620px){ .xy-fab{bottom:178px} .xy-tools{bottom:236px} .xy-top{bottom:124px} }
-  </style>
+        .xy-vip{display:inline-block;vertical-align:2px;font-size:10px;font-weight:700;color:#8a5a00;background:linear-gradient(120deg,#ffe9a8,#ffc94d);border-radius:4px;padding:1px 5px;margin-left:4px}
+      .lyric-trans{font-size:.62em;opacity:.65;margin-top:2px;font-weight:400}
+    </style>
 </head>
 <body>
   <div class="toast" id="toast"></div>
@@ -1759,7 +1761,7 @@
           return '<div class="song' + feedCard + (playing ? ' playing' : '') + '" data-index="' + index + '">' +
             '<div class="index">' + (index + 1) + '</div>' +
             '<img class="cover" src="' + cover + '" alt="" loading="lazy" decoding="async">' +
-            '<div class="song-main"><div class="song-name">' + escapeHtml(song.name || '未知歌曲') + '</div>' +
+            '<div class="song-main"><div class="song-name">' + escapeHtml(song.name || '未知歌曲') + (song.vip ? ' <span class="xy-vip">VIP</span>' : '') + '</div>' +
             '<div class="song-meta">' + escapeHtml((song.artist || '未知歌手') + (song.album ? ' · ' + song.album : '')) + '</div></div>' +
             '<div class="song-actions">' +
             '<button class="icon-btn play-one" title="播放"><svg viewBox="0 0 24 24">' + (playing && state.playing ? '<rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/>' : '<polygon points="8,5 19,12 8,19"/>') + '</svg></button>' +
@@ -1805,7 +1807,7 @@
           $('lyricLike').classList.toggle('liked', isLiked(song));
           fetchJsonRetry(API + '/api/lyric?id=' + encodeURIComponent(song.id))
             .then(function (data) {
-              state.lyricLines = parseLyric(data.lyric || '');
+              state.lyricLines = parseLyric(data.lyric || '', data.tlyric || '');
               renderLyric(state.lyricLines);
               updateLyricHighlight();
             }).catch(function () {});
@@ -1960,7 +1962,7 @@
         if (state.view === 'recent') renderSongs([], '最近播放');
       }
 
-      function parseLyric(raw) {
+      function parseLyric(raw, traw) {
         if (!raw) return [];
         var lines = raw.split('\n');
         var parsed = [];
@@ -1984,6 +1986,14 @@
           if (!hasTime) parsed.push({ time: -1, text: text });
         }
         parsed.sort(function (a, b) { return a.time - b.time; });
+        if (traw) {
+          var tmap = {};
+          parseLyric(traw).forEach(function (l) { if (l.time >= 0) tmap[Math.round(l.time * 10)] = l.text; });
+          parsed.forEach(function (l) {
+            var t = tmap[Math.round(l.time * 10)];
+            if (t && t !== l.text) l.trans = t;
+          });
+        }
         return parsed;
       }
 
@@ -1993,7 +2003,8 @@
           return;
         }
         $('lyricBody').innerHTML = lines.map(function (line, i) {
-          return '<div class="lyric-line" data-idx="' + i + '">' + escapeHtml(line.text) + '</div>';
+          return '<div class="lyric-line" data-idx="' + i + '">' + escapeHtml(line.text) +
+            (line.trans ? '<div class="lyric-trans">' + escapeHtml(line.trans) + '</div>' : '') + '</div>';
         }).join('');
       }
 
@@ -2051,7 +2062,7 @@
 
         fetchJsonRetry(API + '/api/lyric?id=' + encodeURIComponent(song.id))
           .then(function (data) {
-            state.lyricLines = parseLyric(data.lyric || '');
+            state.lyricLines = parseLyric(data.lyric || '', data.tlyric || '');
             renderLyric(state.lyricLines);
             updateLyricHighlight();
             audio.addEventListener('timeupdate', updateLyricHighlight);
@@ -2805,6 +2816,14 @@
           else if(e.key==='ArrowLeft'){ audio.currentTime=Math.max(0,audio.currentTime-10); }
         });
       })();
+      fetch('/api/netease/status').then(function(r){return r.json();}).then(function(d){
+        if(d && d.loggedIn){
+          var k=document.querySelector('.hero-kicker');
+          if(k) k.textContent='网易云会员已开通 · 每日推荐';
+          var q=document.querySelector('#quickSection .section-title span');
+          if(q) q.textContent='会员完整版';
+        }
+      }).catch(function(){});
     })();
   </script>
 <script>
