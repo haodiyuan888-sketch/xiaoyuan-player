@@ -778,23 +778,27 @@ async function neteaseQrCheck(key) {
   return code;
 }
 async function neteaseVipUrl(songId, quality) {
+  // 主播放源：小源的网易云会员。按歌曲ID取会员完整版，音质与会员特权一致：
+  // 默认极高320k（手机能播、加载快）；明确选无损时取FLAC；失败自动降档重试。
   if (!neteaseLoggedIn()) return '';
   const headers = { Cookie: neteaseAuth.cookie };
-  const lossless = String(quality) === '999'; // 无损FLAC体积大、部分手机浏览器播不了，默认走320k完整版
-  const urls = [
-    ...(lossless ? [`https://music.163.com/api/song/enhance/player/url/v1?ids=${encodeURIComponent('[' + songId + ']')}&level=lossless&encodeType=flac`] : []),
-    `https://music.163.com/api/song/enhance/player/url?id=${encodeURIComponent(songId)}&ids=${encodeURIComponent('[' + songId + ']')}&br=320000`,
-    `https://music.163.com/api/song/enhance/player/url/v1?ids=${encodeURIComponent('[' + songId + ']')}&level=exhigh&encodeType=mp3`,
-  ];
-  for (const u of urls) {
-    try {
-      const resp = await neFetch(u, { headers });
-      const data = await resp.json().catch(() => ({}));
-      const item = data && Array.isArray(data.data) ? data.data[0] : null;
-      const url = fixHttpUrl((item && item.url) || '');
-      neteaseDebug = `neVip code=${(item && item.code) || data.code || 0} br=${(item && item.br) || 0} got=${Boolean(url)}`;
-      if (url && url.startsWith('http')) return url;
-    } catch (e) { neteaseDebug = 'neVipErr=' + (e && e.message); }
+  const ids = encodeURIComponent('[' + songId + ']');
+  const attempts = [];
+  if (String(quality) === '999') attempts.push({ level: 'lossless', url: `https://music.163.com/api/song/enhance/player/url/v1?ids=${ids}&level=lossless&encodeType=flac` });
+  attempts.push({ level: 'exhigh', url: `https://music.163.com/api/song/enhance/player/url/v1?ids=${ids}&level=exhigh&encodeType=mp3` });
+  attempts.push({ level: 'br320', url: `https://music.163.com/api/song/enhance/player/url?id=${encodeURIComponent(songId)}&ids=${ids}&br=320000` });
+  attempts.push({ level: 'standard', url: `https://music.163.com/api/song/enhance/player/url/v1?ids=${ids}&level=standard&encodeType=mp3` });
+  for (let round = 0; round < 2; round++) {
+    for (const a of attempts) {
+      try {
+        const resp = await neFetch(a.url, { headers });
+        const data = await resp.json().catch(() => ({}));
+        const item = data && Array.isArray(data.data) ? data.data[0] : null;
+        const url = fixHttpUrl((item && item.url) || '');
+        neteaseDebug = `neVip level=${a.level} code=${(item && item.code) || data.code || 0} br=${(item && item.br) || 0} type=${(item && item.type) || ''} got=${Boolean(url)}`;
+        if (url && url.startsWith('http')) return url;
+      } catch (e) { neteaseDebug = 'neVipErr=' + (e && e.message); }
+    }
   }
   return '';
 }
