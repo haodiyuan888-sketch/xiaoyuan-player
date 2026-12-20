@@ -37,6 +37,14 @@ const NETEASE_HEADERS = {
   ...DEFAULT_HEADERS,
   Referer: 'https://music.163.com/',
 };
+// 访问者真实IP（Render/Cloudflare 转发头）。网易云会员播放链接绑定取链时的IP：
+// 取链时带上听歌手机的IP，链接就绑手机，手机直连国内CDN能播；绑服务器IP则手机403、
+// 服务器中转又被CDN拒（2026-12-21凌晨实测：/api/stream 中转失败回退302直链，异IP取链403）。
+function clientIpOf(req) {
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const ip = xff || String(req.headers['cf-connecting-ip'] || '').trim() || String(req.socket && req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  return /^[0-9a-fA-F.:]+$/.test(ip) ? ip : '';
+}
 
 // sources 目录下的音源文件
 const SOURCE_FILES = (() => {
@@ -68,7 +76,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2026.12.21.2';
+const APP_VERSION = '2026.12.21.3';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -796,11 +804,12 @@ async function neteaseQrCheck(key) {
   }
   return code;
 }
-async function neteaseVipUrl(songId, quality) {
+async function neteaseVipUrl(songId, quality, clientIp) {
   // 主播放源：小源的网易云会员。按歌曲ID取会员完整版，音质与会员特权一致：
   // 默认极高320k（手机能播、加载快）；明确选无损时取FLAC；失败自动降档重试。
   if (!neteaseLoggedIn()) return '';
   const headers = { Cookie: neteaseAuth.cookie };
+  if (clientIp) { headers['X-Real-IP'] = clientIp; headers['X-Forwarded-For'] = clientIp; }
   const ids = encodeURIComponent('[' + songId + ']');
   const attempts = [];
   if (String(quality) === '999') attempts.push({ level: 'lossless', url: `https://music.163.com/api/song/enhance/player/url/v1?ids=${ids}&level=lossless&encodeType=flac` });
@@ -814,7 +823,7 @@ async function neteaseVipUrl(songId, quality) {
         const data = await resp.json().catch(() => ({}));
         const item = data && Array.isArray(data.data) ? data.data[0] : null;
         const url = fixHttpUrl((item && item.url) || '');
-        neteaseDebug = `neVip level=${a.level} code=${(item && item.code) || data.code || 0} br=${(item && item.br) || 0} type=${(item && item.type) || ''} got=${Boolean(url)}`;
+        neteaseDebug = `neVip level=${a.level} code=${(item && item.code) || data.code || 0} br=${(item && item.br) || 0} type=${(item && item.type) || ''} got=${Boolean(url)} ipBound=${Boolean(clientIp)}`;
         if (url && url.startsWith('http')) return url;
       } catch (e) { neteaseDebug = 'neVipErr=' + (e && e.message); }
     }
@@ -900,11 +909,11 @@ async function kugouFullUrl(name, artist, duration) {
   }
   return '';
 }
-async function resolvePlayUrl(songId, quality, name, artist, duration) {
-  const cacheKey = `${songId}|${quality}|${name || ''}`;
+async function resolvePlayUrl(songId, quality, name, artist, duration, clientIp) {
+  const cacheKey = `${songId}|${quality}|${name || ''}|${clientIp || ''}`;
   const cached = playUrlCache.get(cacheKey);
   if (cached && Date.now() - cached.time < 1200000) return cached.url;
-  const url = await resolvePlayUrlUncached(songId, quality, name, artist, duration);
+  const url = await resolvePlayUrlUncached(songId, quality, name, artist, duration, clientIp);
   if (url && !url.includes('music.163.com/song/media/outer/url')) {
     if (playUrlCache.size > 300) playUrlCache.delete(playUrlCache.keys().next().value);
     playUrlCache.set(cacheKey, { time: Date.now(), url });
@@ -912,10 +921,10 @@ async function resolvePlayUrl(songId, quality, name, artist, duration) {
   return url;
 }
 
-async function resolvePlayUrlUncached(songId, quality, name, artist, duration) {
+async function resolvePlayUrlUncached(songId, quality, name, artist, duration, clientIp) {
   // 网易云会员已登录：只用会员源，按歌曲ID取完整版，其他音乐源不参与、不干扰
   if (neteaseLoggedIn()) {
-    const vipUrl = await neteaseVipUrl(songId, quality).catch(() => '');
+    const vipUrl = await neteaseVipUrl(songId, quality, clientIp).catch(() => '');
     if (vipUrl && vipUrl.startsWith('http')) return vipUrl;
     return `https://music.163.com/song/media/outer/url?id=${encodeURIComponent(songId)}.mp3`;
   }
@@ -1266,7 +1275,7 @@ async function handleApi(req, res, pathname, query) {
     else {
       let urls = [];
       try {
-        const url = await resolvePlayUrl(id, String(query.get('quality') || '320'), query.get('name') || '', query.get('artist') || '', query.get('duration') || '');
+        const url = await resolvePlayUrl(id, String(query.get('quality') || '320'), query.get('name') || '', query.get('artist') || '', query.get('duration') || '', clientIpOf(req));
         if (url && url.startsWith('http')) urls.push({ url });
       } catch {}
       writeJson(res, 200, { id, source: 'unified', urls });
@@ -1284,12 +1293,13 @@ async function handleApi(req, res, pathname, query) {
       res.end('缺少歌曲 ID');
     } else {
       try {
-        const cdnUrl = await resolvePlayUrl(songId, quality, query.get('name') || '', query.get('artist') || '', query.get('duration') || '');
+        const cdnUrl = await resolvePlayUrl(songId, quality, query.get('name') || '', query.get('artist') || '', query.get('duration') || '', clientIpOf(req));
         if (cdnUrl && cdnUrl.startsWith('http')) {
           // 国内 CDN 直连：用户在中国时直接连酷我/网易云节点，不再绕海外服务器中转，
           // 避免跨境链路慢导致播放失败/卡顿。其他来源才走代理。
-          // 网易云会员直链绑定服务器IP，用户手机直连会被403，必须由服务器中转播放
-          const domestic = /(kuwo\.cn|kugou\.com)/.test(cdnUrl);
+          // 网易云会员直链已按听歌手机IP取链（见 clientIpOf），手机直连国内CDN即可；
+          // 服务器中转实测被CDN拒绝，不能走中转。
+          const domestic = /(kuwo\.cn|kugou\.com|music\.126\.net|music\.163\.com)/.test(cdnUrl);
           if (domestic) {
             res.writeHead(302, { ...CORS, Location: cdnUrl, 'Cache-Control': 'no-store' });
             res.end();
@@ -1334,8 +1344,12 @@ async function handleApi(req, res, pathname, query) {
     else {
       try {
         const nameParts = name.split(' - ');
-        const cdnUrl = await resolvePlayUrl(id, quality, nameParts[0] || '', nameParts.slice(1).join(' - ') || '', query.get('duration') || '');
-        if (cdnUrl && cdnUrl.startsWith('http')) {
+        const cdnUrl = await resolvePlayUrl(id, quality, nameParts[0] || '', nameParts.slice(1).join(' - ') || '', query.get('duration') || '', clientIpOf(req));
+        if (cdnUrl && /music\.(126\.net|163\.com)/.test(cdnUrl)) {
+          // 会员直链绑定下载者手机IP，服务器中转会被CDN拒，直接跳转下载
+          res.writeHead(302, { ...CORS, Location: cdnUrl, 'Cache-Control': 'no-store' });
+          res.end();
+        } else if (cdnUrl && cdnUrl.startsWith('http')) {
           const origWriteHead = res.writeHead.bind(res);
           res.writeHead = function (code, headers) {
             origWriteHead(code, {
