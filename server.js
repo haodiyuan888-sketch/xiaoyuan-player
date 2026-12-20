@@ -519,12 +519,14 @@ function check(){
   if(!key)return;
   fetch('/api/kugou/qr/check?key='+encodeURIComponent(key)).then(function(r){return r.json();}).then(function(d){
     if(d.status===2)setStatus('已扫码，请在酷狗App里点确认登录');
-    else if(d.status===4){clearInterval(timer);setStatus('登录成功！回去播一首VIP歌试试吧');}
+    else if(d.status===4){clearInterval(timer);if(d.restore){try{localStorage.setItem('xy_kg_restore',d.restore);}catch(e){}}setStatus('登录成功！回去播一首VIP歌试试吧');}
     else if(d.status===0){clearInterval(timer);setStatus('二维码过期了，点下面按钮换一个');}
   }).catch(function(){});
 }
 document.getElementById('refresh').onclick=load;
-load();
+(function(){var r='';try{r=localStorage.getItem('xy_kg_restore')||'';}catch(e){}
+if(r){fetch('/api/kugou/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({restore:r})}).then(function(){load();}).catch(load);}
+else load();})();
 </script></body></html>`;
 
 // 酷狗严格原唱完整版：中国大陆平台、国内 CDN 直连，适合中国网络。
@@ -1064,11 +1066,26 @@ async function handleApi(req, res, pathname, query) {
   if (pathname === '/api/kugou/qr/check') {
     try {
       const status = await kugouQrCheck(query.get('key') || '');
+      let restore = '';
       if (status === 4 && kgAuthCookieValue()) {
+        restore = kgAuthCookieValue();
+        res.setHeader('Set-Cookie', `xy_kg=${restore}; Path=/; Max-Age=${180 * 24 * 3600}; HttpOnly; Secure; SameSite=Lax`);
+      }
+      writeJson(res, 200, { status, loggedIn: kugouLoggedIn(), restore });
+    } catch { writeJson(res, 200, { status: 1, loggedIn: kugouLoggedIn() }); }
+    return true;
+  }
+  if (pathname === '/api/kugou/restore' && req.method === 'POST') {
+    try {
+      const body = JSON.parse(await readBody(req));
+      const saved = JSON.parse(Buffer.from(String(body.restore || ''), 'base64url').toString('utf8'));
+      if (saved && saved.token && saved.userid) {
+        kugouAuth = saved;
+        try { fs.writeFileSync(path.join(DATA_DIR, 'kugou-auth.json'), JSON.stringify(kugouAuth)); } catch {}
         res.setHeader('Set-Cookie', `xy_kg=${kgAuthCookieValue()}; Path=/; Max-Age=${180 * 24 * 3600}; HttpOnly; Secure; SameSite=Lax`);
       }
-      writeJson(res, 200, { status, loggedIn: kugouLoggedIn() });
-    } catch { writeJson(res, 200, { status: 1, loggedIn: kugouLoggedIn() }); }
+    } catch {}
+    writeJson(res, 200, { loggedIn: kugouLoggedIn() });
     return true;
   }
   if (pathname === '/api/kugou/status') {

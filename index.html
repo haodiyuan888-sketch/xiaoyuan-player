@@ -2807,5 +2807,11 @@
       })();
     })();
   </script>
+<script>
+(function(){try{var r=localStorage.getItem('xy_kg_restore');if(!r)return;
+fetch('/api/kugou/status').then(function(x){return x.json();}).then(function(d){
+if(!d.loggedIn){fetch('/api/kugou/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({restore:r})});}
+}).catch(function(){});}catch(e){}})();
+</script>
 </body>
 </html>
