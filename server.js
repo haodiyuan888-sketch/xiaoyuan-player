@@ -68,6 +68,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
+const APP_VERSION = '2026.12.21.1';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -1462,8 +1463,9 @@ async function handleApi(req, res, pathname, query) {
   }
 
   // 轻量健康检查（网站看守保活用，不触发搜索）
+  if (pathname === '/api/version') { writeJson(res, 200, { version: APP_VERSION }); return true; }
   if (pathname === '/healthz') {
-    writeJson(res, 200, { ok: true, kugouVip: kugouLoggedIn(), neteaseVip: neteaseLoggedIn(), time: new Date().toISOString() });
+    writeJson(res, 200, { ok: true, version: APP_VERSION, kugouVip: kugouLoggedIn(), neteaseVip: neteaseLoggedIn(), time: new Date().toISOString() });
     return true;
   }
 

@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
+  <meta name="xy-version" content="2026.12.21.1">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#090909">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2828,6 +2829,19 @@
           if(q) q.textContent='会员完整版';
         }
       }).catch(function(){});
+      // 全设备同步更新：版本不一致时清缓存并刷新一次，安卓/苹果/电脑看到同一版
+      (function(){
+        var mine=(document.querySelector('meta[name="xy-version"]')||{}).content||'';
+        fetch('/api/version?t='+Date.now()).then(function(r){return r.json();}).then(function(d){
+          if(d && d.version && mine && d.version!==mine && !sessionStorage.getItem('xy-updated-'+d.version)){
+            sessionStorage.setItem('xy-updated-'+d.version,'1');
+            var done=function(){ location.reload(); };
+            if(window.caches){ caches.keys().then(function(ks){ return Promise.all(ks.map(function(k){return caches.delete(k);})); }).then(done).catch(done); }
+            else done();
+          }
+        }).catch(function(){});
+        if(navigator.serviceWorker){ navigator.serviceWorker.getRegistration().then(function(r){ if(r) r.update(); }).catch(function(){}); }
+      })();
     })();
   </script>
 <script>
