@@ -709,6 +709,7 @@ async function neteaseQrCheck(key) {
   const resp = await neFetch(`https://music.163.com/api/login/qrcode/client/login?type=1&key=${encodeURIComponent(key)}&timestamp=${Date.now()}`);
   const data = await resp.json().catch(() => ({}));
   const code = Number(data.code || 0);
+  neteaseDebug = 'qrCheck=' + code;
   if (code === 803) {
     const setCookies = (resp.headers.getSetCookie ? resp.headers.getSetCookie() : []) || [];
     const parts = [];
@@ -722,6 +723,7 @@ async function neteaseQrCheck(key) {
         if (/^(MUSIC_U|__csrf|MUSIC_A)=/.test(t) && !parts.some((x) => x.startsWith(t.split('=')[0] + '='))) parts.push(t);
       }
     }
+    neteaseDebug += ' cookieNames=' + parts.map((x) => x.split('=')[0]).join(',');
     if (parts.some((x) => x.startsWith('MUSIC_U='))) {
       neteaseAuth = { cookie: parts.join('; '), time: Date.now() };
       try { fs.writeFileSync(path.join(DATA_DIR, 'netease-auth.json'), JSON.stringify(neteaseAuth)); } catch {}
