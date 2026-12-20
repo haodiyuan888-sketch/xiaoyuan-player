@@ -165,7 +165,7 @@ const GD_BASE = 'https://music-api.gdstudio.xyz/api.php';
 async function gdUrl(songId, quality = '740') {
   const url = `${GD_BASE}?types=url&source=netease&id=${encodeURIComponent(songId)}&br=${quality}`;
   const data = await getJson(url, {
-    timeout: 6000,
+    timeout: 5000,
     headers: { Referer: 'https://music.gdstudio.xyz/', 'X-Requested-With': 'XMLHttpRequest' },
   });
   return extractUrl(data);
@@ -250,20 +250,21 @@ async function kuwoFullUrl(name, artist, quality, wantDuration) {
       const nameWithArtists = extra !== null && extra.length > 0 &&
         wantArtists.length > 0 && wantArtists.every((a) => extra.includes(a));
       if (!nameExact && !nameWithArtists) continue;
-      // 歌手必须对得上：候选歌手只能是标注原唱中的人，不能混入其他歌手
+      if (nName.includes('cover') && !wantName.includes('cover')) continue;
       const candArtists = String(songArtist || '').split(/[&＆\/、,，]/).map(normalizeSongText).filter(Boolean);
-      if (wantArtists.length) {
-        if (!candArtists.length) continue;
-        if (!candArtists.every((a) => wantArtists.includes(a))) continue;
-      }
-      // 时长必须接近标注版本，避免同名不同版
+      const artistStrict = wantArtists.length > 0 && candArtists.length > 0 &&
+        candArtists.every((a) => wantArtists.includes(a));
       let durationDiff = 0;
       if (wantDuration > 0) {
         durationDiff = Math.abs(duration - wantDuration);
         if (durationDiff > Math.max(20, wantDuration * 0.08)) continue;
       }
+      // 一档：原唱歌手严格对上；二档：歌名一致且时长几乎相同（多为原版录音换名上传），
+      // 保证能完整播放，又尽量不播错版本。翻唱/DJ/伴奏在上面已被拒绝。
+      const tier = artistStrict ? 1 : 2;
+      if (tier === 2 && wantDuration > 0 && durationDiff > 12) continue;
       const playCnt = parseInt(kuwoField(chunk, 'PLAYCNT'), 10) || 0;
-      const score = (nameExact ? 100 : 60) + candArtists.length * 5 - durationDiff + Math.min(playCnt, 5000) / 1000;
+      const score = (tier === 1 ? 1000 : 0) + (nameExact ? 100 : 60) + candArtists.length * 5 - durationDiff + Math.min(playCnt, 5000) / 1000;
       if (!best || score > best.score) best = { rid, score };
     }
   }
@@ -292,19 +293,16 @@ async function resolvePlayUrl(songId, quality, name, artist, duration) {
 }
 
 async function resolvePlayUrlUncached(songId, quality, name, artist, duration) {
-  // GD 接口限流且间歇 503：只发一个音质请求，失败重试，避免并行多音质把限额打满
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const url = fixHttpUrl(await gdUrl(songId, quality).catch(() => ''));
-    if (url && url.startsWith('http')) return url;
-    if (attempt < 2) await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
-  }
+  // GD 接口限流且间歇 503：只快速试一次，失败立刻走兜底，避免歌曲迟迟不开始播放
+  const gdResult = fixHttpUrl(await gdUrl(songId, quality).catch(() => ''));
+  if (gdResult && gdResult.startsWith('http')) return gdResult;
   // 酷我同名完整版（GD 不可用时避免网易云 30 秒试听）
   try {
     const url = await kuwoFullUrl(name, artist, quality, Number(duration) || 0);
     if (url) return url;
   } catch {}
-  // LX Music API 兜底（Render 免费实例冷启动慢，给足超时）
-  try {
+  // LX Music API 兜底（没配密钥时跳过，避免每首歌白等超时）
+  if (LX_REQUEST_KEY) try {
     const lxData = await getJson(`https://lxmusicapi.onrender.com/url/wy/${encodeURIComponent(songId)}/320k`, {
       headers: LX_REQUEST_KEY ? { 'X-Request-Key': LX_REQUEST_KEY } : {},
       timeout: 8000,
