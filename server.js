@@ -444,7 +444,7 @@ async function kugouFetchVipToken() {
       { busi_type: 'concept', token: kugouAuth.token, userid: kugouAuth.userid, dfid: kgDfid() }, 'android');
     const d = (data && data.data) || {};
     kugouVipToken = d.vip_token || d.viptoken || (d.vip && d.vip.vip_token) || '';
-    kugouDebug += ` vipKeys=${Object.keys(d).join(',').slice(0, 100)} vipTok=${Boolean(kugouVipToken)}`;
+    kugouDebug += ` isVip=${d.is_vip} vipType=${d.vip_type} vipEnd=${d.m_y_endtime || d.vip_end_time || ''} vipTok=${Boolean(kugouVipToken)}`;
   } catch (e) { kugouDebug += ' vipErr=' + (e && e.message); }
   return kugouVipToken;
 }
@@ -480,7 +480,7 @@ async function kugouV6Url(cand) {
     else if (typeof v === 'object') Object.values(v).forEach(scan);
   };
   scan(d);
-  kugouDebug = `v6 errcode=${(data && data.errcode) || 0} status=${(data && data.status) || 0} keys=${Object.keys(d).join(',').slice(0, 120)} got=${Boolean(url)}` + kugouDebug.slice(kugouDebug.indexOf(' vip'));
+  kugouDebug += ` v6 errcode=${(data && data.errcode) || 0} status=${(data && data.status) || 0} keys=${Object.keys(d).join(',').slice(0, 120)} got=${Boolean(url)}`; 
   return url && url.startsWith('http') ? url : '';
 }
 
@@ -553,6 +553,58 @@ async function kugouRegisterDev() {
       try { fs.writeFileSync(path.join(DATA_DIR, 'kugou-auth.json'), JSON.stringify(kugouAuth)); } catch {}
     }
   } finally { clearTimeout(timer); }
+}
+
+
+function kgAesEncryptHex(plain, key, iv) {
+  const algo = key.length === 32 ? 'aes-256-cbc' : 'aes-128-cbc';
+  const cipher = crypto.createCipheriv(algo, Buffer.from(key), Buffer.from(iv));
+  return Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]).toString('hex');
+}
+function kgAesDecryptHex(hex, key, iv) {
+  const algo = key.length === 32 ? 'aes-256-cbc' : 'aes-128-cbc';
+  const decipher = crypto.createDecipheriv(algo, Buffer.from(key), Buffer.from(iv));
+  return Buffer.concat([decipher.update(Buffer.from(hex, 'hex')), decipher.final()]).toString('utf8');
+}
+function kgRsaRawEncryptHex(dataObj) {
+  const jwk = crypto.createPublicKey(KG_PUBLIC_KEY).export({ format: 'jwk' });
+  const n = BigInt('0x' + Buffer.from(jwk.n, 'base64url').toString('hex'));
+  const e = BigInt('0x' + Buffer.from(jwk.e, 'base64url').toString('hex'));
+  const buf = Buffer.alloc(128);
+  Buffer.from(JSON.stringify(dataObj), 'utf8').copy(buf);
+  let m = BigInt('0x' + buf.toString('hex'));
+  let result = 1n, base = m % n, exp = e;
+  while (exp > 0n) { if (exp & 1n) result = (result * base) % n; exp >>= 1n; base = (base * base) % n; }
+  return result.toString(16).padStart(256, '0');
+}
+// 用扫码 token 换正式登录 token（酷狗取歌认这个）
+async function kugouLoginByToken() {
+  if (!kugouAuth || kugouAuth.tokenRefreshed) return;
+  const dateNow = Date.now();
+  const p3 = kgAesEncryptHex(JSON.stringify({ clienttime: Math.floor(dateNow / 1000), token: kugouAuth.token }),
+    '90b8382a1bb4ccdcf063102053fd75b8', 'f063102053fd75b8');
+  const tempKey = crypto.randomBytes(8).toString('hex');
+  const aesKey = kgMd5(tempKey).substring(0, 32);
+  const paramsStr = kgAesEncryptHex('{}', aesKey, aesKey.substring(16));
+  const pk = kgRsaRawEncryptHex({ clienttime_ms: dateNow, key: tempKey });
+  const dataMap = {
+    dfid: kgDfid(), p3, plat: 1, t1: 0, t2: 0, t3: 'MCwwLDAsMCwwLDAsMCwwLDA=',
+    pk, params: paramsStr, userid: kugouAuth.userid, clienttime_ms: dateNow,
+  };
+  const data = await kgSignedPost('http://login.user.kugou.com', '/v5/login_by_token', {}, dataMap);
+  const d = (data && data.data) || {};
+  kugouDebug += ` loginTok status=${(data && data.status) || 0} err=${(data && data.error_code) || 0} keys=${Object.keys(d).join(',').slice(0, 80)}`;
+  if (data && data.status === 1) {
+    let extra = {};
+    if (d.secu_params) {
+      try { extra = JSON.parse(kgAesDecryptHex(d.secu_params, aesKey, aesKey.substring(16))); } catch {}
+    }
+    const newToken = extra.token || d.token;
+    if (newToken) kugouAuth.token = String(newToken);
+    if (extra.vip_token) kugouVipToken = String(extra.vip_token);
+    kugouAuth.tokenRefreshed = true;
+    try { fs.writeFileSync(path.join(DATA_DIR, 'kugou-auth.json'), JSON.stringify(kugouAuth)); } catch {}
+  }
 }
 
 const KUGOU_LOGIN_PAGE = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
@@ -640,7 +692,9 @@ async function kugouFullUrl(name, artist, duration) {
       let url = '';
       // 已扫码登录会员：先走官方 v5/url 带会员身份取完整版
       if (kugouAuth && kugouAuth.token) {
+        kugouDebug = '';
         await kugouRegisterDev().catch((e) => { kugouDebug += ' regErr=' + (e && e.message); });
+        await kugouLoginByToken().catch((e) => { kugouDebug += ' loginTokErr=' + (e && e.message); });
         url = await kugouV6Url(cand).catch(() => '');
         if (!url) url = await kugouV5Url(cand).catch(() => '');
       }
