@@ -261,9 +261,9 @@ async function kuwoFullUrl(name, artist, quality, wantDuration) {
       }
       // 一档：原唱歌手严格对上；二档：歌名一致且时长几乎相同（多为原版录音换名上传），
       // 保证能完整播放，又尽量不播错版本。翻唱/DJ/伴奏在上面已被拒绝。
-      const tier = artistStrict ? 1 : 2;
-      // 二档必须歌名完全一致且时长差不超过 5 秒，否则宁可播原唱试听也不播错歌
-      if (tier === 2 && (!nameExact || (wantDuration > 0 && durationDiff > 5))) continue;
+      // 小源已确认：优先保证原唱。歌手对不上的一律不用，宁可播原唱 30 秒试听也不播错歌。
+      if (!artistStrict) continue;
+      const tier = 1;
       const albumText = kuwoField(chunk, 'ALBUM');
       if (albumText.includes('翻唱')) continue;
       const playCnt = parseInt(kuwoField(chunk, 'PLAYCNT'), 10) || 0;
