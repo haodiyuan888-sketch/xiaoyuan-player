@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 const PORT = process.env.PORT || 3721;
+const LX_REQUEST_KEY = process.env.LX_REQUEST_KEY || '';
 const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const SOURCE_DIR = path.join(ROOT, 'sources');
@@ -193,12 +194,30 @@ function extractUrl(data) {
 
 const lyricCache = new Map();
 
+function extractLyric(data) {
+  if (!data || typeof data !== 'object') return '';
+  if (typeof data.lyric === 'string' && data.lyric.trim()) return data.lyric;
+  if (data.lrc && typeof data.lrc.lyric === 'string' && data.lrc.lyric.trim()) return data.lrc.lyric;
+  if (data.data) return extractLyric(data.data);
+  return '';
+}
+
 async function gdLyric(songId) {
   const cached = lyricCache.get(songId);
-  if (cached && Date.now() - cached.time < 600000) return cached.text;
-  const url = `${GD_BASE}?types=lyric&source=netease&id=${encodeURIComponent(songId)}`;
-  const data = await getJson(url, { timeout: 5000 });
-  const text = (data && data.lyric) || '';
+  if (cached && cached.text && Date.now() - cached.time < 600000) return cached.text;
+  let text = '';
+  // 先走统一音乐源对应的 GD API
+  try {
+    const url = `${GD_BASE}?types=lyric&source=netease&id=${encodeURIComponent(songId)}`;
+    text = extractLyric(await getJson(url, { timeout: 5000 }));
+  } catch {}
+  // GD 歌词接口不可用/返回空时，用网易云歌词接口兜底，避免歌词页空白
+  if (!text) {
+    try {
+      const url = `https://music.163.com/api/song/lyric?id=${encodeURIComponent(songId)}&lv=1&kv=1&tv=-1`;
+      text = extractLyric(await getJson(url, { headers: NETEASE_HEADERS, timeout: 8000 }));
+    } catch {}
+  }
   if (text) {
     if (lyricCache.size > 300) { const first = lyricCache.keys().next().value; lyricCache.delete(first); }
     lyricCache.set(songId, { time: Date.now(), text });
@@ -519,7 +538,7 @@ async function handleApi(req, res, pathname, query) {
         if (!cdnUrl) {
           try {
             const lxData = await getJson(`https://lxmusicapi.onrender.com/url/wy/${encodeURIComponent(songId)}/320k`, {
-              headers: { 'X-Request-Key': 'share-v3' },
+              headers: LX_REQUEST_KEY ? { 'X-Request-Key': LX_REQUEST_KEY } : {},
               timeout: 5000,
             });
             cdnUrl = extractUrl(lxData);
@@ -573,7 +592,7 @@ async function handleApi(req, res, pathname, query) {
         if (!cdnUrl) {
           try {
             const lxData = await getJson(`https://lxmusicapi.onrender.com/url/wy/${encodeURIComponent(id)}/320k`, {
-              headers: { 'X-Request-Key': 'share-v3' }, timeout: 5000,
+              headers: LX_REQUEST_KEY ? { 'X-Request-Key': LX_REQUEST_KEY } : {}, timeout: 5000,
             });
             cdnUrl = extractUrl(lxData);
           } catch {}
