@@ -222,11 +222,13 @@ async function kuwoFullUrl(name, artist, quality) {
   if (artists[1]) keywords.push(`${cleanName} ${artists[1]}`);
   keywords.push(cleanName);
   let best = null;
-  for (const keyword of keywords) {
+  const bodies = await Promise.all(keywords.map(async (keyword) => {
     const searchUrl = 'http://search.kuwo.cn/r.s?all=' + encodeURIComponent(keyword) +
       '&ft=music&itemset=web_2013&client=kt&pn=0&rn=30&rformat=json&encoding=utf8';
-    const res = await requestText(searchUrl, { timeout: 8000 });
-    const chunks = String(res.body || '').split("},{'AARTIST'");
+    try { return String((await requestText(searchUrl, { timeout: 8000 })).body || ''); } catch { return ''; }
+  }));
+  for (const body of bodies) {
+    const chunks = body.split("},{'AARTIST'");
     for (const chunk of chunks) {
       const songName = kuwoField(chunk, 'SONGNAME') || kuwoField(chunk, 'NAME');
       const songArtist = kuwoField(chunk, 'ARTIST');
@@ -244,7 +246,6 @@ async function kuwoFullUrl(name, artist, quality) {
       const score = (nameExact ? 2 : 1) + (artistHit ? 1 : 0);
       if (!best || score > best.score) best = { rid, score };
     }
-    if (best && best.score >= 3) break;
   }
   if (!best) return '';
   const br = String(quality) === '128' ? '128kmp3' : '320kmp3';
@@ -256,10 +257,25 @@ async function kuwoFullUrl(name, artist, quality) {
   return url.startsWith('http') ? fixHttpUrl(url) : '';
 }
 
+const playUrlCache = new Map();
+
 async function resolvePlayUrl(songId, quality, name, artist) {
+  const cacheKey = `${songId}|${quality}|${name || ''}`;
+  const cached = playUrlCache.get(cacheKey);
+  if (cached && Date.now() - cached.time < 1200000) return cached.url;
+  const url = await resolvePlayUrlUncached(songId, quality, name, artist);
+  if (url && !url.includes('music.163.com/song/media/outer/url')) {
+    if (playUrlCache.size > 300) playUrlCache.delete(playUrlCache.keys().next().value);
+    playUrlCache.set(cacheKey, { time: Date.now(), url });
+  }
+  return url;
+}
+
+async function resolvePlayUrlUncached(songId, quality, name, artist) {
   const fallbackChain = quality === '740' ? ['740', '320', '128'] : quality === '320' ? ['320', '128'] : ['128'];
-  for (const q of fallbackChain) {
-    const url = fixHttpUrl(await gdUrl(songId, q).catch(() => ''));
+  const gdResults = await Promise.all(fallbackChain.map((q) => gdUrl(songId, q).catch(() => '')));
+  for (const result of gdResults) {
+    const url = fixHttpUrl(result || '');
     if (url && url.startsWith('http')) return url;
   }
   // 酷我同名完整版（GD 不可用时避免网易云 30 秒试听）
@@ -271,7 +287,7 @@ async function resolvePlayUrl(songId, quality, name, artist) {
   try {
     const lxData = await getJson(`https://lxmusicapi.onrender.com/url/wy/${encodeURIComponent(songId)}/320k`, {
       headers: LX_REQUEST_KEY ? { 'X-Request-Key': LX_REQUEST_KEY } : {},
-      timeout: 15000,
+      timeout: 8000,
     });
     const url = fixHttpUrl(extractUrl(lxData) || '');
     if (url && url.startsWith('http')) return url;
@@ -595,9 +611,8 @@ async function handleApi(req, res, pathname, query) {
     else {
       let urls = [];
       try {
-        const url = await gdUrl(id);
-        const normalized = fixHttpUrl(url);
-        if (normalized && normalized.startsWith('http')) urls.push({ url: normalized });
+        const url = await resolvePlayUrl(id, String(query.get('quality') || '320'), query.get('name') || '', query.get('artist') || '');
+        if (url && url.startsWith('http')) urls.push({ url });
       } catch {}
       writeJson(res, 200, { id, source: 'unified', urls });
     }
@@ -615,8 +630,9 @@ async function handleApi(req, res, pathname, query) {
       try {
         const cdnUrl = await resolvePlayUrl(songId, quality, query.get('name') || '', query.get('artist') || '');
         if (cdnUrl && cdnUrl.startsWith('http')) {
-          res.writeHead(302, { ...CORS, Location: cdnUrl });
-          res.end();
+          streamRemote(req, res, cdnUrl, 0, () => {
+            if (!res.headersSent) { res.writeHead(302, { ...CORS, Location: cdnUrl }); res.end(); }
+          });
         } else {
           res.writeHead(404, { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' });
           res.end('没有可播放的音乐地址');
