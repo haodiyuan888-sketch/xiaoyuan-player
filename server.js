@@ -453,38 +453,43 @@ async function kugouV6Url(cand) {
   const hash = String(cand.hash || '').toLowerCase();
   const userid = Number((kugouAuth && kugouAuth.userid) || 0);
   const vipToken = await kugouFetchVipToken();
-  const dataMap = {
-    area_code: '1', behavior: 'play',
-    qualities: ['128', '320', 'flac', 'high'],
-    resource: {
-      album_audio_id: Number(cand.albumAudioId || 0), collect_list_id: '3',
-      collect_time: Date.now(), hash, id: 0, page_id: 1, type: 'audio',
-    },
-    token: (kugouAuth && kugouAuth.token) || '',
-    tracker_param: {
-      all_m: 1, auth: '', is_free_part: 0,
-      key: kgMd5(`${hash}185672dd44712f60bb1736df5a377e821005${kgMid()}${userid}`),
-      module_id: 0, need_climax: 1, need_xcdn: 1, open_time: '',
-      pid: '411', pidversion: '3001', priv_vip_type: '6', viptoken: vipToken || '',
-    },
-    userid: String(userid), vip: 1,
-  };
-  const data = await kgSignedPost('http://gateway.kugou.com', '/v6/priv_url', {}, dataMap,
-    { 'x-router': 'tracker.kugou.com' });
-  const d = (data && data.data) || {};
-  let url = '';
-  const scan = (v) => {
-    if (url || !v) return;
-    if (typeof v === 'string' && v.startsWith('http') && /\.(mp3|m4a|flac)/i.test(v)) { url = fixHttpUrl(v); return; }
-    if (Array.isArray(v)) v.forEach(scan);
-    else if (typeof v === 'object') Object.values(v).forEach(scan);
-  };
-  scan(d);
-  kugouDebug += ` v6 errcode=${(data && data.errcode) || 0} status=${(data && data.status) || 0} keys=${Object.keys(d).join(',').slice(0, 120)} got=${Boolean(url)}`; 
-  return url && url.startsWith('http') ? url : '';
+  const variants = [
+    { pid: '2', salt: '57ae12eb6890223e355ccfcb74edf70d', label: 'std' },
+    { pid: '411', salt: '185672dd44712f60bb1736df5a377e82', label: 'lite' },
+  ];
+  for (const v of variants) {
+    const dataMap = {
+      area_code: '1', behavior: 'play',
+      qualities: ['128', '320', 'flac', 'high'],
+      resource: {
+        album_audio_id: Number(cand.albumAudioId || 0), collect_list_id: '3',
+        collect_time: Date.now(), hash, id: 0, page_id: 1, type: 'audio',
+      },
+      token: (kugouAuth && kugouAuth.token) || '',
+      tracker_param: {
+        all_m: 1, auth: '', is_free_part: 0,
+        key: kgMd5(`${hash}${v.salt}1005${kgMid()}${userid}`),
+        module_id: 0, need_climax: 1, need_xcdn: 1, open_time: '',
+        pid: v.pid, pidversion: '3001', priv_vip_type: '6', viptoken: vipToken || '',
+      },
+      userid: String(userid), vip: 6,
+    };
+    const data = await kgSignedPost('http://gateway.kugou.com', '/v6/priv_url', {}, dataMap,
+      { 'x-router': 'tracker.kugou.com' });
+    const d = (data && data.data) || {};
+    let url = '';
+    const scan = (x) => {
+      if (url || !x) return;
+      if (typeof x === 'string' && x.startsWith('http') && /\.(mp3|m4a|flac)/i.test(x)) { url = fixHttpUrl(x); return; }
+      if (Array.isArray(x)) x.forEach(scan);
+      else if (typeof x === 'object') Object.values(x).forEach(scan);
+    };
+    scan(d);
+    kugouDebug += ` v6${v.label} err=${(data && data.errcode) || 0} st=${(data && data.status) || 0} keys=${Object.keys(d).join(',').slice(0, 80)} got=${Boolean(url)}`;
+    if (url && url.startsWith('http')) return url;
+  }
+  return '';
 }
-
-
 const KG_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
 MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDIAG7QOELSYoIJvTFJhMpe1s/gbjDJX51HBNnEl5HXqTW6lQ7LC8jr9fWZTwusknp+sVGzwd40MwP6U5yDE27M/X1+UR4tvOGOqp94TJtQ1EPnWGWXngpeIW5GxoQGao1rmYWAu6oi1z9XkChrsUdC6DJE5E221wf/4WLFxwAtRQIDAQAB
 -----END PUBLIC KEY-----`;
