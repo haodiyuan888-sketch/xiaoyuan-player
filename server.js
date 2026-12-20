@@ -76,7 +76,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2026.12.21.5';
+const APP_VERSION = '2026.12.21.6';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -824,7 +824,8 @@ async function neteaseVipUrl(songId, quality, clientIp) {
         const item = data && Array.isArray(data.data) ? data.data[0] : null;
         const url = fixHttpUrl((item && item.url) || '');
         neteaseDebug = `neVip level=${a.level} code=${(item && item.code) || data.code || 0} br=${(item && item.br) || 0} type=${(item && item.type) || ''} got=${Boolean(url)} ipBound=${Boolean(clientIp)}`;
-        if (url && url.startsWith('http')) return url;
+        // 去掉绑定IP的签名参数(vuutv/authSecret)，直链才能在任何手机上播
+        if (url && url.startsWith('http')) return url.split('?')[0];
       } catch (e) { neteaseDebug = 'neVipErr=' + (e && e.message); }
     }
   }
@@ -1306,7 +1307,7 @@ async function handleApi(req, res, pathname, query) {
           // 避免跨境链路慢导致播放失败/卡顿。其他来源才走代理。
           // 网易云会员直链已按听歌手机IP取链（见 clientIpOf），手机直连国内CDN即可；
           // 服务器中转实测被CDN拒绝，不能走中转。
-          const domestic = /(kuwo\.cn|kugou\.com)/.test(cdnUrl);
+          const domestic = /(kuwo\.cn|kugou\.com|music\.126\.net)/.test(cdnUrl);
           if (domestic) {
             res.writeHead(302, { ...CORS, Location: cdnUrl, 'Cache-Control': 'no-store' });
             res.end();
