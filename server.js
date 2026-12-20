@@ -76,7 +76,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2026.12.21.4';
+const APP_VERSION = '2026.12.21.5';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -1113,30 +1113,43 @@ async function playlistSongs(pid) {
 
 // ========== 流媒体代理 ==========
 
+let proxyDebug = '';
 async function streamRemote(req, res, target, depth, onFail, isImage) {
-  // 用 fetch 中转（https.get 到网易云CDN有TLS兼容问题，fetch 正常）。
-  // 会员直链绑定服务器IP，只有服务器中转才能播；Range 透传支持拖动进度。
-  try {
-    const isNeteaseCDN = target.includes('music.126.net') || target.includes('music.163.com');
-    const headers = { ...(isNeteaseCDN ? NETEASE_HEADERS : DEFAULT_HEADERS) };
-    if (req.headers.range) headers.Range = req.headers.range;
-    const upstream = await fetch(target, { headers, redirect: 'follow' });
-    if (!upstream.ok && upstream.status !== 206) { onFail(); return; }
-    const headersOut = {
-      ...CORS,
-      'Content-Type': upstream.headers.get('content-type') || (isImage ? 'image/jpeg' : 'audio/mpeg'),
-      'Accept-Ranges': 'bytes',
-      'Cache-Control': isImage ? 'public, max-age=86400' : 'no-store',
-    };
-    const len = upstream.headers.get('content-length');
-    const range = upstream.headers.get('content-range');
-    if (len) headersOut['Content-Length'] = len;
-    if (range) headersOut['Content-Range'] = range;
-    if (res.headersSent) return;
-    res.writeHead(upstream.status === 206 ? 206 : 200, headersOut);
-    const { Readable } = require('stream');
-    Readable.fromWeb(upstream.body).pipe(res);
-  } catch { onFail(); }
+  // 会员直链绑定服务器IP，只有服务器中转才能播。依次尝试多种请求方式，记录状态便于排查。
+  const isNeteaseCDN = target.includes('music.126.net') || target.includes('music.163.com');
+  const variants = isNeteaseCDN ? [
+    { name: 'https+cookie', url: target, headers: { ...NETEASE_HEADERS, ...(neteaseLoggedIn() ? { Cookie: neteaseAuth.cookie } : {}) } },
+    { name: 'http+cookie', url: target.replace(/^https:/, 'http:'), headers: { ...NETEASE_HEADERS, ...(neteaseLoggedIn() ? { Cookie: neteaseAuth.cookie } : {}) } },
+    { name: 'https-plain', url: target, headers: { 'User-Agent': UA } },
+  ] : [{ name: 'plain', url: target, headers: { ...DEFAULT_HEADERS } }];
+  for (const v of variants) {
+    try {
+      const headers = { ...v.headers };
+      if (req.headers.range) headers.Range = req.headers.range;
+      const upstream = await fetch(v.url, { headers, redirect: 'follow' });
+      proxyDebug = `${v.name} status=${upstream.status} type=${upstream.headers.get('content-type') || ''}`;
+      const ct = upstream.headers.get('content-type') || '';
+      if ((upstream.ok || upstream.status === 206) && (isImage || ct.includes('audio') || ct.includes('octet') || ct.includes('mpeg'))) {
+        const headersOut = {
+          ...CORS,
+          'Content-Type': ct || (isImage ? 'image/jpeg' : 'audio/mpeg'),
+          'Accept-Ranges': 'bytes',
+          'Cache-Control': isImage ? 'public, max-age=86400' : 'no-store',
+        };
+        const len = upstream.headers.get('content-length');
+        const range = upstream.headers.get('content-range');
+        if (len) headersOut['Content-Length'] = len;
+        if (range) headersOut['Content-Range'] = range;
+        if (res.headersSent) return;
+        res.writeHead(upstream.status === 206 ? 206 : 200, headersOut);
+        const { Readable } = require('stream');
+        Readable.fromWeb(upstream.body).pipe(res);
+        return;
+      }
+      try { await upstream.body.cancel(); } catch {}
+    } catch (e) { proxyDebug = `${v.name} err=${e && e.message}`; }
+  }
+  onFail();
 }
 
 // ========== 数据持久化 ==========
@@ -1467,7 +1480,7 @@ async function handleApi(req, res, pathname, query) {
     return true;
   }
   if (pathname === '/api/netease/status') {
-    writeJson(res, 200, { loggedIn: neteaseLoggedIn(), debug: neteaseDebug });
+    writeJson(res, 200, { loggedIn: neteaseLoggedIn(), debug: neteaseDebug, proxy: proxyDebug });
     return true;
   }
 
