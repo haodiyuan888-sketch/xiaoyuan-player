@@ -430,26 +430,35 @@ load();
 // 只接受歌名完全一致、歌手全部是标注原唱、时长接近的版本；付费歌曲接口不给地址时自动放弃。
 async function kugouFullUrl(name, artist, duration) {
   if (!name || !artist) return '';
-  const wantName = normalizeText(name);
-  const wantArtists = String(artist).split(/\/|、|,|，|&/).map(normalizeText).filter(Boolean);
+  const wantName = normalizeSongText(name);
+  const wantArtists = String(artist).split(/\/|、|,|，|&/).map(normalizeSongText).filter(Boolean);
   const wantDuration = Number(duration) || 0;
   const badMarkers = ['dj', 'remix', '伴奏', '翻唱', '铃声', '纯音乐', 'live', '现场', '演唱会', '网友改编', '抖音', '变速', '串烧', 'cover'];
   const keyword = encodeURIComponent(`${name} ${wantArtists[0] || ''}`.trim());
-  const data = await getJson(`http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword=${keyword}&page=1&pagesize=20&showtype=1`, { timeout: 6000 });
+  let data = null;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
+    const resp = await fetch(`http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword=${keyword}&page=1&pagesize=20&showtype=1`, { signal: ctrl.signal, headers: { 'User-Agent': UA } });
+    clearTimeout(timer);
+    data = await resp.json().catch(() => null);
+  } catch (e) { kugouDebug = 'searchErr=' + (e && e.message); }
   const list = data && data.data && Array.isArray(data.data.info) ? data.data.info : [];
   const candidates = [];
   for (const item of list) {
-    const candName = normalizeText(item.songname || '');
+    const candName = normalizeSongText(item.songname || '');
     if (candName !== wantName) continue;
     const rawName = String(item.songname || '').toLowerCase();
     if (badMarkers.some((m) => rawName.includes(m) && !String(name).toLowerCase().includes(m))) continue;
-    const candArtists = String(item.singername || '').split(/、|,|，|&|\//).map(normalizeText).filter(Boolean);
+    const candArtists = String(item.singername || '').split(/、|,|，|&|\//).map(normalizeSongText).filter(Boolean);
     if (!candArtists.length || !candArtists.every((a) => wantArtists.includes(a))) continue;
     const diff = wantDuration > 0 && item.duration ? Math.abs(Number(item.duration) - wantDuration) : 0;
-    if (wantDuration > 0 && diff > Math.max(15, wantDuration * 0.08)) continue;
+    if (wantDuration > 0 && diff > Math.max(60, wantDuration * 0.2)) continue;
+    if (wantDuration > 180 && Number(item.duration || 0) < 120) continue;
     candidates.push({ hash: item.hash, albumId: item.album_id, albumAudioId: item.album_audio_id || item.audio_id || 0, diff, artists: candArtists.length });
   }
   candidates.sort((a, b) => b.artists - a.artists || a.diff - b.diff);
+  kugouDebug = `search=${list.length} cand=${candidates.length}`;
   for (const cand of candidates.slice(0, 3)) {
     try {
       const cookie = kgCookieHeader();
