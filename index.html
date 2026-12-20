@@ -333,13 +333,29 @@
       overflow-x: hidden;
     }
     /* ===== 歌词页：视频背景 ===== */
+    .lyric-fullscreen { background: #10131f; }
+    .lyric-fullscreen::before {
+      content: ''; position: absolute; inset: -20%; z-index: 0; pointer-events: none;
+      background:
+        radial-gradient(45% 35% at 25% 30%, rgba(232,135,58,.55), transparent 70%),
+        radial-gradient(40% 32% at 78% 22%, rgba(90,120,255,.5), transparent 70%),
+        radial-gradient(50% 40% at 60% 85%, rgba(255,77,106,.38), transparent 70%),
+        linear-gradient(160deg, #171b30, #241a2e 55%, #10131f);
+      animation: lyricBgMove 14s ease-in-out infinite alternate;
+    }
+    @keyframes lyricBgMove {
+      from { transform: translate3d(-2%, -1%, 0) scale(1); filter: hue-rotate(0deg); }
+      to { transform: translate3d(2%, 2%, 0) scale(1.08); filter: hue-rotate(28deg); }
+    }
     .lyric-fullscreen .lyric-video {
       position: absolute; inset: 0; z-index: 0;
       width: 100%; height: 100%;
       object-fit: cover;
       pointer-events: none;
-      opacity: 1;
+      opacity: 0;
+      transition: opacity .8s ease;
     }
+    .lyric-fullscreen .lyric-video.playing { opacity: .92; }
     /* ===== 歌词 3D 立体效果 ===== */
     .lyric-body { color: rgba(255,255,255,.3); }
     .lyric-line {
@@ -1249,6 +1265,7 @@
 
   <div class="lyric-overlay" id="lyricOverlay">
     <div class="lyric-fullscreen">
+      <video id="bgVideo" class="lyric-video" src="/1.mp4" autoplay muted loop playsinline webkit-playsinline preload="auto" disablepictureinpicture></video>
       <button class="lyric-close" id="lyricClose"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2"/><line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2"/></svg></button>
 <div class="lyric-center">
         <div class="lyric-header">
@@ -1698,7 +1715,7 @@
         if (typeof setMediaMeta === 'function') setMediaMeta(song);
         addRecent(song);
 
-        var streamUrl = API + '/api/stream?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || song.source || 'netease') + '&name=' + encodeURIComponent(song.name || '') + '&artist=' + encodeURIComponent(song.artist || '');
+        var streamUrl = API + '/api/stream?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || song.source || 'netease') + '&name=' + encodeURIComponent(song.name || '') + '&artist=' + encodeURIComponent(song.artist || '') + '&duration=' + encodeURIComponent(song.duration || '');
         audio.pause();
         audio.src = streamUrl;
         applyPlayMode();
@@ -1912,13 +1929,7 @@
         $('lyricLike').classList.toggle('liked', isLiked(song));
         updateLyricPlayBtn();
         $('lyricOverlay').classList.add('show');
-        // 预加载视频已就绪，清除内联样式让 CSS 类接管
-        var v = $('bgVideo');
-        v.style.cssText = '';
-        v.className = 'lyric-video';
-        var fs = document.querySelector('.lyric-fullscreen');
-        fs.insertBefore(v, fs.firstChild);
-        v.play().catch(function () {});
+        playBgVideo();
         document.body.style.overflow = 'hidden';
         // 监听用户手动滚动（排除自动滚动触发的 scroll 事件）
         state._lyricUserScroll = 0;
@@ -1956,13 +1967,8 @@
         $('lyricOverlay').classList.remove('show');
         audio.removeEventListener('timeupdate', updateLyricHighlight);
         audio.removeEventListener('seeked', updateLyricHighlight);
-        var v = document.querySelector('.lyric-fullscreen .lyric-video');
-        if (v) {
-          v.pause();
-          v.className = '';
-          v.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;object-fit:cover;pointer-events:none;opacity:0.01;';
-          document.body.appendChild(v);
-        }
+        var v = $('bgVideo');
+        if (v) { v.pause(); v.classList.remove('playing'); }
         document.body.style.overflow = '';
       }
 
@@ -2364,7 +2370,7 @@
       $('lyricDownload').addEventListener('click', function () {
         var song = state.currentSong;
         if (!song) { toast('请先播放一首歌'); return; }
-        location.href = API + '/api/download?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || 'netease') + '&name=' + encodeURIComponent((song.name || 'song') + ' - ' + (song.artist || ''));
+        location.href = API + '/api/download?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || 'netease') + '&name=' + encodeURIComponent((song.name || 'song') + ' - ' + (song.artist || '')) + '&duration=' + encodeURIComponent(song.duration || '');
       });
 
       $('downloadBtn').addEventListener('click', function () {
@@ -2381,7 +2387,7 @@
         });
         downloads = downloads.slice(0, 50);
         save('xym_downloads', downloads);
-        location.href = API + '/api/download?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || song.source || 'netease') + '&name=' + encodeURIComponent((song.name || 'song') + ' - ' + (song.artist || ''));
+        location.href = API + '/api/download?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || song.source || 'netease') + '&name=' + encodeURIComponent((song.name || 'song') + ' - ' + (song.artist || '')) + '&duration=' + encodeURIComponent(song.duration || '');
       });
 
       // 默认最大音量
@@ -2456,7 +2462,7 @@
           if (audio.error && audio.error.code === 2 && state.currentSong) {
             var savedTime = audio.currentTime || 0;
             var song = state.currentSong;
-            var streamUrl = API + '/api/stream?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || 'netease') + '&name=' + encodeURIComponent(song.name || '') + '&artist=' + encodeURIComponent(song.artist || '');
+            var streamUrl = API + '/api/stream?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || 'netease') + '&name=' + encodeURIComponent(song.name || '') + '&artist=' + encodeURIComponent(song.artist || '') + '&duration=' + encodeURIComponent(song.duration || '');
             unlockAudio();
             audio.src = streamUrl;
             audio.play().then(function () { audio.currentTime = savedTime; }).catch(function () {});
@@ -2522,28 +2528,34 @@
       }
       window.addEventListener('appinstalled', function () { toast('已安装到设备桌面'); });
 
-      // 预加载歌词背景视频（0.01 透明度确保 iOS 正常渲染缓冲）
-      (function () {
-        var v = document.createElement('video');
-        v.id = 'bgVideo';
-        v.autoplay = true;
-        v.loop = true;
+      // 歌词页动态背景视频：固定节点不移动，静音自动播放，多重重试确保能动
+      function playBgVideo() {
+        var v = $('bgVideo');
+        if (!v) return;
         v.muted = true;
-        v.playsInline = true;
-        v.setAttribute('playsinline', '');
-        v.setAttribute('webkit-playsinline', '');
-        v.setAttribute('preload', 'auto');
-        v.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;object-fit:cover;pointer-events:none;opacity:0.01;';
-        v.src = '/1.mp4';
-        document.body.appendChild(v);
-        v.load();
-        function bootBgVideo() {
-          v.play().catch(function () {});
-          document.removeEventListener('touchstart', bootBgVideo);
-          document.removeEventListener('click', bootBgVideo);
-        }
-        document.addEventListener('touchstart', bootBgVideo, { once: true });
-        document.addEventListener('click', bootBgVideo, { once: true });
+        v.loop = true;
+        var tryPlay = function () {
+          var p = v.play();
+          if (p && p.catch) p.catch(function () {});
+        };
+        tryPlay();
+        [300, 1000, 2500].forEach(function (ms) {
+          setTimeout(function () { if (v.paused && $('lyricOverlay').classList.contains('show')) tryPlay(); }, ms);
+        });
+      }
+      (function () {
+        var v = $('bgVideo');
+        if (!v) return;
+        v.muted = true;
+        v.addEventListener('playing', function () { v.classList.add('playing'); });
+        v.addEventListener('canplay', function () {
+          if ($('lyricOverlay').classList.contains('show')) playBgVideo();
+        });
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden && $('lyricOverlay').classList.contains('show')) playBgVideo();
+        });
+        // 提前缓冲背景视频，打开歌词页时直接动起来
+        try { v.load(); } catch (e) {}
       })();
 
       // 同步加载本地缓存，加速首次渲染

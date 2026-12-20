@@ -90,7 +90,7 @@ function serveFile(req, res, filePath, contentType) {
         'Content-Range': 'bytes ' + start + '-' + end + '/' + fileSize,
         'Content-Length': chunkSize,
         'Accept-Ranges': 'bytes',
-        'Cache-Control': contentType.includes('html') ? 'no-cache' : 'public, max-age=3600',
+        'Cache-Control': contentType.includes('html') ? 'no-cache' : (contentType.includes('video') ? 'public, max-age=604800, immutable' : 'public, max-age=3600'),
       });
       fs.createReadStream(filePath, { start: start, end: end }).pipe(res);
     } else {
@@ -99,7 +99,7 @@ function serveFile(req, res, filePath, contentType) {
         'Content-Type': contentType,
         'Content-Length': fileSize,
         'Accept-Ranges': 'bytes',
-        'Cache-Control': contentType.includes('html') ? 'no-cache' : 'public, max-age=3600',
+        'Cache-Control': contentType.includes('html') ? 'no-cache' : (contentType.includes('video') ? 'public, max-age=604800, immutable' : 'public, max-age=3600'),
       });
       fs.createReadStream(filePath).pipe(res);
     }
@@ -164,7 +164,10 @@ const GD_BASE = 'https://music-api.gdstudio.xyz/api.php';
 
 async function gdUrl(songId, quality = '740') {
   const url = `${GD_BASE}?types=url&source=netease&id=${encodeURIComponent(songId)}&br=${quality}`;
-  const data = await getJson(url, { timeout: 4000 });
+  const data = await getJson(url, {
+    timeout: 6000,
+    headers: { Referer: 'https://music.gdstudio.xyz/', 'X-Requested-With': 'XMLHttpRequest' },
+  });
   return extractUrl(data);
 }
 
@@ -211,7 +214,7 @@ function kuwoField(chunk, field) {
   return m ? m[1] : '';
 }
 
-async function kuwoFullUrl(name, artist, quality) {
+async function kuwoFullUrl(name, artist, quality, wantDuration) {
   const cleanName = String(name || '').trim();
   if (!cleanName) return '';
   const artists = String(artist || '').split(/[\/、&＆,，]/).map((a) => a.trim()).filter(Boolean);
@@ -238,12 +241,29 @@ async function kuwoFullUrl(name, artist, quality) {
       if (kuwoField(chunk, 'listen_fragment') === '1') continue;
       const nName = normalizeSongText(songName);
       const nArtist = normalizeSongText(songArtist);
+      // 拒绝翻唱/DJ/伴奏等非原唱版本（原歌名本身带这些词时除外）
+      const badMarkers = ['dj', 'remix', '伴奏', '翻唱', '铃声', '纯音乐', '钢琴版', '吉他版', '抖音', '快手', '变速', '慢摇', '串烧', '完整版', '高清版'];
+      if (badMarkers.some((m) => nName.includes(m) && !wantName.includes(m))) continue;
+      // 歌名必须完全一致，或仅多出原唱歌手名（如“屋顶温岚周杰伦”）
+      const extra = nName.startsWith(wantName) ? nName.slice(wantName.length) : null;
       const nameExact = nName === wantName;
-      const namePrefix = nName.startsWith(wantName);
-      if (!nameExact && !namePrefix) continue;
-      const artistHit = wantArtists.some((a) => nArtist.includes(a) || nName.includes(a));
-      if (wantArtists.length && !artistHit) continue;
-      const score = (nameExact ? 2 : 1) + (artistHit ? 1 : 0);
+      const nameWithArtists = extra !== null && extra.length > 0 &&
+        wantArtists.length > 0 && wantArtists.every((a) => extra.includes(a));
+      if (!nameExact && !nameWithArtists) continue;
+      // 歌手必须对得上：候选歌手只能是标注原唱中的人，不能混入其他歌手
+      const candArtists = String(songArtist || '').split(/[&＆\/、,，]/).map(normalizeSongText).filter(Boolean);
+      if (wantArtists.length) {
+        if (!candArtists.length) continue;
+        if (!candArtists.every((a) => wantArtists.includes(a))) continue;
+      }
+      // 时长必须接近标注版本，避免同名不同版
+      let durationDiff = 0;
+      if (wantDuration > 0) {
+        durationDiff = Math.abs(duration - wantDuration);
+        if (durationDiff > Math.max(20, wantDuration * 0.08)) continue;
+      }
+      const playCnt = parseInt(kuwoField(chunk, 'PLAYCNT'), 10) || 0;
+      const score = (nameExact ? 100 : 60) + candArtists.length * 5 - durationDiff + Math.min(playCnt, 5000) / 1000;
       if (!best || score > best.score) best = { rid, score };
     }
   }
@@ -259,11 +279,11 @@ async function kuwoFullUrl(name, artist, quality) {
 
 const playUrlCache = new Map();
 
-async function resolvePlayUrl(songId, quality, name, artist) {
+async function resolvePlayUrl(songId, quality, name, artist, duration) {
   const cacheKey = `${songId}|${quality}|${name || ''}`;
   const cached = playUrlCache.get(cacheKey);
   if (cached && Date.now() - cached.time < 1200000) return cached.url;
-  const url = await resolvePlayUrlUncached(songId, quality, name, artist);
+  const url = await resolvePlayUrlUncached(songId, quality, name, artist, duration);
   if (url && !url.includes('music.163.com/song/media/outer/url')) {
     if (playUrlCache.size > 300) playUrlCache.delete(playUrlCache.keys().next().value);
     playUrlCache.set(cacheKey, { time: Date.now(), url });
@@ -271,16 +291,16 @@ async function resolvePlayUrl(songId, quality, name, artist) {
   return url;
 }
 
-async function resolvePlayUrlUncached(songId, quality, name, artist) {
-  const fallbackChain = quality === '740' ? ['740', '320', '128'] : quality === '320' ? ['320', '128'] : ['128'];
-  const gdResults = await Promise.all(fallbackChain.map((q) => gdUrl(songId, q).catch(() => '')));
-  for (const result of gdResults) {
-    const url = fixHttpUrl(result || '');
+async function resolvePlayUrlUncached(songId, quality, name, artist, duration) {
+  // GD 接口限流且间歇 503：只发一个音质请求，失败重试，避免并行多音质把限额打满
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const url = fixHttpUrl(await gdUrl(songId, quality).catch(() => ''));
     if (url && url.startsWith('http')) return url;
+    if (attempt < 2) await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
   }
   // 酷我同名完整版（GD 不可用时避免网易云 30 秒试听）
   try {
-    const url = await kuwoFullUrl(name, artist, quality);
+    const url = await kuwoFullUrl(name, artist, quality, Number(duration) || 0);
     if (url) return url;
   } catch {}
   // LX Music API 兜底（Render 免费实例冷启动慢，给足超时）
@@ -378,6 +398,7 @@ async function searchNeteaseCS(keyword, offset = 0) {
       album: al.name || '',
       pic: fixHttpUrl(al.picUrl || ''),
       pop: Number(item.pop || item.playCount || 0),
+      duration: Math.round(Number(item.dt || 0) / 1000),
     };
   }).filter((s) => s.id && s.name);
 }
@@ -413,6 +434,7 @@ async function searchSongs(keyword) {
         album: al.name || '',
         pic: fixHttpUrl(al.picUrl || ''),
         pop: Number(item.pop || item.playCount || 0),
+      duration: Math.round(Number(item.dt || 0) / 1000),
       };
       if (!song.id || !song.name) continue;
       if (!isMatch(song)) continue;
@@ -448,6 +470,7 @@ async function playlistSongs(pid) {
       album: al.name || '',
       pic: fixHttpUrl(al.picUrl || ''),
       pop: Number(item.pop || 0),
+      duration: Math.round(Number(item.dt || 0) / 1000),
     };
   }).filter((s) => s.id && s.name);
 }
@@ -611,7 +634,7 @@ async function handleApi(req, res, pathname, query) {
     else {
       let urls = [];
       try {
-        const url = await resolvePlayUrl(id, String(query.get('quality') || '320'), query.get('name') || '', query.get('artist') || '');
+        const url = await resolvePlayUrl(id, String(query.get('quality') || '320'), query.get('name') || '', query.get('artist') || '', query.get('duration') || '');
         if (url && url.startsWith('http')) urls.push({ url });
       } catch {}
       writeJson(res, 200, { id, source: 'unified', urls });
@@ -628,7 +651,7 @@ async function handleApi(req, res, pathname, query) {
       res.end('缺少歌曲 ID');
     } else {
       try {
-        const cdnUrl = await resolvePlayUrl(songId, quality, query.get('name') || '', query.get('artist') || '');
+        const cdnUrl = await resolvePlayUrl(songId, quality, query.get('name') || '', query.get('artist') || '', query.get('duration') || '');
         if (cdnUrl && cdnUrl.startsWith('http')) {
           streamRemote(req, res, cdnUrl, 0, () => {
             if (!res.headersSent) { res.writeHead(302, { ...CORS, Location: cdnUrl }); res.end(); }
@@ -668,7 +691,7 @@ async function handleApi(req, res, pathname, query) {
     else {
       try {
         const nameParts = name.split(' - ');
-        const cdnUrl = await resolvePlayUrl(id, quality, nameParts[0] || '', nameParts.slice(1).join(' - ') || '');
+        const cdnUrl = await resolvePlayUrl(id, quality, nameParts[0] || '', nameParts.slice(1).join(' - ') || '', query.get('duration') || '');
         if (cdnUrl && cdnUrl.startsWith('http')) {
           const origWriteHead = res.writeHead.bind(res);
           res.writeHead = function (code, headers) {
@@ -708,6 +731,12 @@ async function handleApi(req, res, pathname, query) {
       const uid = query.get('uid') || 'guest';
       writeJson(res, 200, JSON.parse(fs.readFileSync(userFile(uid), 'utf8')));
     } catch { writeJson(res, 200, {}); }
+    return true;
+  }
+
+  // 轻量健康检查（网站看守保活用，不触发搜索）
+  if (pathname === '/healthz') {
+    writeJson(res, 200, { ok: true, time: new Date().toISOString() });
     return true;
   }
 
