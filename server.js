@@ -387,6 +387,27 @@ async function kugouV5Url(cand) {
   }
   return '';
 }
+
+function kgAuthCookieValue() {
+  if (!kugouAuth || !kugouAuth.token) return '';
+  return Buffer.from(JSON.stringify(kugouAuth)).toString('base64url');
+}
+// 网站更新重新部署会清空服务器文件，登录就掉了。
+// 扫码成功时把登录凭证存一份到小源自己手机浏览器的 Cookie 里（httpOnly，页面脚本读不到），
+// 之后他打开网站时服务器自动恢复登录，不用再扫。
+function kgRestoreFromCookie(req) {
+  if (kugouAuth && kugouAuth.token) return;
+  const m = /(?:^|;\s*)xy_kg=([^;]+)/.exec(req.headers.cookie || '');
+  if (!m) return;
+  try {
+    const saved = JSON.parse(Buffer.from(decodeURIComponent(m[1]), 'base64url').toString('utf8'));
+    if (saved && saved.token && saved.userid) {
+      kugouAuth = saved;
+      try { fs.writeFileSync(path.join(DATA_DIR, 'kugou-auth.json'), JSON.stringify(kugouAuth)); } catch {}
+    }
+  } catch {}
+}
+
 const KUGOU_LOGIN_PAGE = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>酷狗会员扫码登录 - 小源音乐</title>
@@ -735,6 +756,7 @@ function userFile(uid) {
 // ========== API 路由 ==========
 
 async function handleApi(req, res, pathname, query) {
+  kgRestoreFromCookie(req);
   // 音源信息
   if (pathname === '/api/sources') {
     writeJson(res, 200, [SOURCE_INFO]);
@@ -963,6 +985,9 @@ async function handleApi(req, res, pathname, query) {
   if (pathname === '/api/kugou/qr/check') {
     try {
       const status = await kugouQrCheck(query.get('key') || '');
+      if (status === 4 && kgAuthCookieValue()) {
+        res.setHeader('Set-Cookie', `xy_kg=${kgAuthCookieValue()}; Path=/; Max-Age=${180 * 24 * 3600}; HttpOnly; Secure; SameSite=Lax`);
+      }
       writeJson(res, 200, { status, loggedIn: kugouLoggedIn() });
     } catch { writeJson(res, 200, { status: 1, loggedIn: kugouLoggedIn() }); }
     return true;
