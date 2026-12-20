@@ -894,10 +894,11 @@ async function resolvePlayUrl(songId, quality, name, artist, duration) {
 }
 
 async function resolvePlayUrlUncached(songId, quality, name, artist, duration) {
-  // 网易云会员已登录：按歌曲ID直接取完整版，点哪首就是哪首
+  // 网易云会员已登录：只用会员源，按歌曲ID取完整版，其他音乐源不参与、不干扰
   if (neteaseLoggedIn()) {
     const vipUrl = await neteaseVipUrl(songId, quality).catch(() => '');
     if (vipUrl && vipUrl.startsWith('http')) return vipUrl;
+    return `https://music.163.com/song/media/outer/url?id=${encodeURIComponent(songId)}.mp3`;
   }
   // GD 接口限流且间歇 503：只快速试一次，失败立刻走兜底，避免歌曲迟迟不开始播放
   const gdResult = fixHttpUrl(await gdUrl(songId, quality).catch(() => ''));
