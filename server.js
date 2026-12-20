@@ -690,29 +690,42 @@ async function neFetch(url, options) {
     }));
   } finally { clearTimeout(timer); }
 }
+const neDeviceId = kgMd5('xiaoyuan-netease-device');
+const neQrSessions = new Map();
+function neBaseCookie() {
+  return `os=pc; appver=3.0.18; deviceId=${neDeviceId}; _ntes_nuid=${kgMd5('nuid' + neDeviceId)}; WNMCID=${kgMd5('wnmcid' + neDeviceId).slice(0, 16)}.${Date.now()}.01.0`;
+}
 async function neteaseQrKey() {
   const resp = await neFetch('https://interface.music.163.com/api/login/qrcode/unikey', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: neBaseCookie() },
     body: 'type=3',
   });
   const data = await resp.json().catch(() => ({}));
   const key = data.unikey || '';
+  if (key) {
+    const setCookies = (resp.headers.getSetCookie ? resp.headers.getSetCookie() : []) || [];
+    const extra = setCookies.map((c) => String(c).split(';')[0].trim()).filter(Boolean);
+    neQrSessions.set(key, extra.join('; '));
+    if (neQrSessions.size > 20) neQrSessions.delete(neQrSessions.keys().next().value);
+  }
   let img = '';
   if (key) {
     try {
+      const chainId = `v1_${neDeviceId}_web_login_${Date.now()}`;
       const qrResp = await neFetch('https://api.qrserver.com/v1/create-qr-code/?size=480x480&margin=16&data=' +
-        encodeURIComponent('https://music.163.com/login?codekey=' + key));
+        encodeURIComponent(`https://music.163.com/login?codekey=${key}&chainId=${chainId}`));
       const buf = Buffer.from(await qrResp.arrayBuffer());
       if (buf.length > 100) img = 'data:image/png;base64,' + buf.toString('base64');
     } catch {}
   }
-  return { key, img };
+  return { key, img, url: key ? `https://music.163.com/login?codekey=${key}&chainId=v1_${neDeviceId}_web_login_${Date.now()}` : '' };
 }
 async function neteaseQrCheck(key) {
+  const sessionCookie = neQrSessions.get(key) || '';
   const resp = await neFetch('https://interface.music.163.com/api/login/qrcode/client/login', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: neBaseCookie() + (sessionCookie ? '; ' + sessionCookie : '') },
     body: `type=3&key=${encodeURIComponent(key)}&timestamp=${Date.now()}`,
   });
   const data = await resp.json().catch(() => ({}));
@@ -1358,7 +1371,7 @@ async function handleApi(req, res, pathname, query) {
   if (pathname === '/api/netease/qr/key') {
     try {
       const qr = await neteaseQrKey();
-      writeJson(res, 200, { key: qr.key, img: qr.img, loggedIn: neteaseLoggedIn() });
+      writeJson(res, 200, { key: qr.key, img: qr.img, url: qr.url, loggedIn: neteaseLoggedIn() });
     } catch { writeJson(res, 502, { error: '二维码生成失败' }); }
     return true;
   }
