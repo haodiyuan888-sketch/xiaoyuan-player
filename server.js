@@ -4,6 +4,7 @@ const http = require('http');
 const https = require('https');
 const { URL } = require('url');
 const fs = require('fs');
+const zlib = require('zlib');
 const path = require('path');
 const crypto = require('crypto');
 
@@ -68,8 +69,14 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 // ========== 工具函数 ==========
 
 function writeJson(res, code, data) {
-  res.writeHead(code, { ...CORS, 'Content-Type': 'application/json; charset=utf-8' });
-  res.end(JSON.stringify(data));
+  const body = Buffer.from(JSON.stringify(data));
+  if (body.length > 1024) {
+    res.writeHead(code, { ...CORS, 'Content-Type': 'application/json; charset=utf-8', 'Content-Encoding': 'gzip' });
+    res.end(zlib.gzipSync(body));
+  } else {
+    res.writeHead(code, { ...CORS, 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(body);
+  }
 }
 
 function serveFile(req, res, filePath, contentType) {
@@ -96,6 +103,17 @@ function serveFile(req, res, filePath, contentType) {
         'Cache-Control': contentType.includes('html') ? 'no-cache' : (contentType.includes('video') ? 'public, max-age=604800, immutable' : 'public, max-age=3600'),
       });
       fs.createReadStream(filePath, { start: start, end: end }).pipe(res);
+    } else if (/(html|javascript|json|svg)/.test(contentType) && /gzip/.test(req.headers['accept-encoding'] || '')) {
+      // 国内访问海外服务器：页面压缩后体积小很多，打开更快
+      const gz = zlib.gzipSync(fs.readFileSync(filePath));
+      res.writeHead(200, {
+        ...CORS,
+        'Content-Type': contentType,
+        'Content-Encoding': 'gzip',
+        'Content-Length': gz.length,
+        'Cache-Control': contentType.includes('html') ? 'no-cache' : 'public, max-age=3600',
+      });
+      res.end(gz);
     } else {
       res.writeHead(200, {
         ...CORS,

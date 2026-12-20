@@ -1,5 +1,5 @@
 // 小源音乐 Service Worker：Stale-While-Revalidate + 防错缓
-const CACHE_NAME = 'xiaoyuan-player-v30';
+const CACHE_NAME = 'xiaoyuan-player-v31';
 const ASSETS = ['/', '/index.html', '/manifest.json', '/icon-192.png', '/icon-512.png', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -29,17 +29,23 @@ self.addEventListener('fetch', (event) => {
 
   // 导航请求：网络优先，失败降级缓存
   if (event.request.mode === 'navigate' || event.request.destination === 'document') {
-    event.respondWith(
-      fetch(event.request)
-        .then((response) => {
-          if (response.status === 200) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-          }
-          return response;
-        })
-        .catch(() => caches.match('/') || caches.match('/index.html'))
-    );
+    event.respondWith((async () => {
+      const cached = await caches.match('/');
+      const network = fetch(event.request).then(async (response) => {
+        if (response.status === 200) {
+          const copy = response.clone();
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put('/', copy);
+        }
+        return response;
+      });
+      if (!cached) return network.catch(() => caches.match('/index.html'));
+      // 国内访问海外服务器慢：2.5秒没打开就先用缓存页面，网络好了后台更新
+      return Promise.race([
+        network.catch(() => cached),
+        new Promise((r) => setTimeout(() => r(cached), 2500)),
+      ]);
+    })());
     return;
   }
 

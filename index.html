@@ -1423,15 +1423,19 @@
             var API = '';
       // 网络不稳定时自动重试（海外服务器到国内偶有抖动/验证页拦截）
       function fetchJsonRetry(url, tries) {
-        tries = tries || 3;
-        return fetch(url).then(function (res) {
+        tries = tries || 5;
+        var ctrl = ('AbortController' in window) ? new AbortController() : null;
+        var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 12000) : null;
+        return fetch(url, ctrl ? { signal: ctrl.signal } : undefined).then(function (res) {
+          if (timer) clearTimeout(timer);
           return res.text().then(function (text) {
             try { return JSON.parse(text); }
             catch (e) { throw new Error('网络不稳定，请稍后重试'); }
           });
         }).catch(function (err) {
+          if (timer) clearTimeout(timer);
           if (tries <= 1) throw err;
-          return new Promise(function (r) { setTimeout(r, 1200); }).then(function () {
+          return new Promise(function (r) { setTimeout(r, 1000); }).then(function () {
             return fetchJsonRetry(url, tries - 1);
           });
         });
