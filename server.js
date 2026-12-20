@@ -68,7 +68,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2026.12.21.1';
+const APP_VERSION = '2026.12.21.2';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -1288,7 +1288,8 @@ async function handleApi(req, res, pathname, query) {
         if (cdnUrl && cdnUrl.startsWith('http')) {
           // 国内 CDN 直连：用户在中国时直接连酷我/网易云节点，不再绕海外服务器中转，
           // 避免跨境链路慢导致播放失败/卡顿。其他来源才走代理。
-          const domestic = /(kuwo\.cn|music\.126\.net|music\.163\.com)/.test(cdnUrl);
+          // 网易云会员直链绑定服务器IP，用户手机直连会被403，必须由服务器中转播放
+          const domestic = /(kuwo\.cn|kugou\.com)/.test(cdnUrl);
           if (domestic) {
             res.writeHead(302, { ...CORS, Location: cdnUrl, 'Cache-Control': 'no-store' });
             res.end();
