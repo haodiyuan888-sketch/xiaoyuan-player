@@ -367,21 +367,25 @@ async function kugouQrCheck(key) {
 async function kugouV5Url(cand) {
   const hash = String(cand.hash || '').toLowerCase();
   const userid = (kugouAuth && kugouAuth.userid) || '0';
-  const params = {
-    dfid: kgDfid(), clientver: 11430, album_id: Number(cand.albumId || 0), area_code: 1,
-    hash, ssa_flag: 'is_fromtrack', version: 11430, page_id: 151369488, quality: 320,
-    album_audio_id: Number(cand.albumAudioId || 0), behavior: 'play', pid: 2, cmd: 26,
-    pidversion: 3001, IsFreePart: 0, ppage_id: '463467626,350369493,788954147',
-    cdnBackup: 1, module: '',
-  };
-  if (kugouAuth && kugouAuth.token) { params.token = kugouAuth.token; params.userid = userid; }
-  params.key = kgMd5(`${hash}57ae12eb6890223e355ccfcb74edf70d1005${kgMid()}${userid}`);
-  const data = await kgSignedGet('https://gateway.kugou.com', '/v5/url', params, 'android',
-    { 'x-router': 'trackercdn.kugou.com' });
-  const d = (data && data.data) || {};
-  const url = fixHttpUrl((Array.isArray(d.url) && d.url[0]) || d.backup_url || '');
-  kugouDebug = `v5 errcode=${(data && data.errcode) || 0} status=${(data && data.status) || 0} got=${Boolean(url)}`;
-  return url && url.startsWith('http') ? url : '';
+  for (const quality of [128, 320]) {
+    const params = {
+      dfid: kgDfid(), clientver: 11430, album_id: Number(cand.albumId || 0), area_code: 1,
+      hash, ssa_flag: 'is_fromtrack', version: 11430, page_id: 151369488, quality,
+      album_audio_id: Number(cand.albumAudioId || 0), behavior: 'play', pid: 2, cmd: 26,
+      pidversion: 3001, IsFreePart: 0, ppage_id: '463467626,350369493,788954147',
+      cdnBackup: 1, module: '',
+    };
+    if (kugouAuth && kugouAuth.token) { params.token = kugouAuth.token; params.userid = userid; }
+    params.key = kgMd5(`${hash}57ae12eb6890223e355ccfcb74edf70d1005${kgMid()}${userid}`);
+    const data = await kgSignedGet('https://gateway.kugou.com', '/v5/url', params, 'android',
+      { 'x-router': 'trackercdn.kugou.com' });
+    const d = (data && data.data) || {};
+    const pick = (v) => fixHttpUrl(Array.isArray(v) ? (v[0] || '') : (typeof v === 'string' ? v : ''));
+    const url = pick(d.url) || pick(d.backup_url) || pick(d.play_url) || pick(d.playUrl);
+    kugouDebug = `v5 q=${quality} errcode=${(data && data.errcode) || 0} status=${(data && data.status) || 0} keys=${Object.keys(d).join(',').slice(0, 120)} got=${Boolean(url)}`;
+    if (url && url.startsWith('http')) return url;
+  }
+  return '';
 }
 const KUGOU_LOGIN_PAGE = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -474,7 +478,7 @@ async function kugouFullUrl(name, artist, duration) {
           const mid = (/(?:^|;\s*)kg_mid=([^;]+)/.exec(cookie) || [])[1] || kgMid();
           const data2 = await getJson(`https://wwwapi.kugou.com/yy/index.php?r=play/getdata&hash=${encodeURIComponent(cand.hash)}&album_id=${encodeURIComponent(cand.albumId || '')}&dfid=${encodeURIComponent(dfid)}&mid=${encodeURIComponent(mid)}&platid=4`, { timeout: 6000, headers: kgHeaders });
           url = fixHttpUrl((data2 && data2.data && data2.data.play_url) || '');
-          kugouDebug += ` wwwapi=${Boolean(url && url.startsWith('http'))}`;
+          kugouDebug += ` wwwapi=${Boolean(url && url.startsWith('http'))} werr=${(data2 && (data2.err_code || data2.error_code)) || 0}`;
         }
       }
       if (url && url.startsWith('http')) return url;
