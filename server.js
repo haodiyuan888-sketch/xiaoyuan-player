@@ -325,19 +325,16 @@ function extractLyric(data) {
 async function gdLyric(songId) {
   const cached = lyricCache.get(songId);
   if (cached && cached.text && Date.now() - cached.time < 600000) return cached.text;
+  // GD 与网易云歌词并行竞速，谁先返回非空歌词用谁，网络差时也不干等
+  const attempts = [
+    getJson(`https://music.163.com/api/song/lyric?id=${encodeURIComponent(songId)}&lv=1&kv=1&tv=-1`,
+      { headers: NETEASE_HEADERS, timeout: 8000 }).then(extractLyric).catch(() => ''),
+    getJson(`${GD_BASE}?types=lyric&source=netease&id=${encodeURIComponent(songId)}`,
+      { timeout: 5000 }).then(extractLyric).catch(() => ''),
+  ];
   let text = '';
-  // 先走统一音乐源对应的 GD API
-  try {
-    const url = `${GD_BASE}?types=lyric&source=netease&id=${encodeURIComponent(songId)}`;
-    text = extractLyric(await getJson(url, { timeout: 5000 }));
-  } catch {}
-  // GD 歌词接口不可用/返回空时，用网易云歌词接口兜底，避免歌词页空白
-  if (!text) {
-    try {
-      const url = `https://music.163.com/api/song/lyric?id=${encodeURIComponent(songId)}&lv=1&kv=1&tv=-1`;
-      text = extractLyric(await getJson(url, { headers: NETEASE_HEADERS, timeout: 8000 }));
-    } catch {}
-  }
+  const results = await Promise.all(attempts);
+  text = results.find((t) => t) || '';
   if (text) {
     if (lyricCache.size > 300) { const first = lyricCache.keys().next().value; lyricCache.delete(first); }
     lyricCache.set(songId, { time: Date.now(), text });
@@ -412,7 +409,7 @@ async function searchSongs(keyword) {
   // 并行拉取 3 页，速度提升 3 倍
   const baseUrl = 'https://music.163.com/api/cloudsearch/pc?type=1&s=' + encodeURIComponent(kw) + '&limit=100';
   const pages = await Promise.all([0, 100, 200].map((offset) =>
-    getJson(baseUrl + '&offset=' + offset, { headers: NETEASE_HEADERS, timeout: 3000 }).catch(() => null)
+    getJson(baseUrl + '&offset=' + offset, { headers: NETEASE_HEADERS, timeout: 6000 }).catch(() => null)
   ));
 
   const results = [];
@@ -651,9 +648,17 @@ async function handleApi(req, res, pathname, query) {
       try {
         const cdnUrl = await resolvePlayUrl(songId, quality, query.get('name') || '', query.get('artist') || '', query.get('duration') || '');
         if (cdnUrl && cdnUrl.startsWith('http')) {
-          streamRemote(req, res, cdnUrl, 0, () => {
-            if (!res.headersSent) { res.writeHead(302, { ...CORS, Location: cdnUrl }); res.end(); }
-          });
+          // 国内 CDN 直连：用户在中国时直接连酷我/网易云节点，不再绕海外服务器中转，
+          // 避免跨境链路慢导致播放失败/卡顿。其他来源才走代理。
+          const domestic = /(kuwo\.cn|music\.126\.net|music\.163\.com)/.test(cdnUrl);
+          if (domestic) {
+            res.writeHead(302, { ...CORS, Location: cdnUrl, 'Cache-Control': 'no-store' });
+            res.end();
+          } else {
+            streamRemote(req, res, cdnUrl, 0, () => {
+              if (!res.headersSent) { res.writeHead(302, { ...CORS, Location: cdnUrl }); res.end(); }
+            });
+          }
         } else {
           res.writeHead(404, { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' });
           res.end('没有可播放的音乐地址');

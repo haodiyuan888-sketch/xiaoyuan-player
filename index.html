@@ -1322,7 +1322,22 @@
 
   <script>
     (function () {
-      var API = '';
+            var API = '';
+      // 网络不稳定时自动重试（海外服务器到国内偶有抖动/验证页拦截）
+      function fetchJsonRetry(url, tries) {
+        tries = tries || 3;
+        return fetch(url).then(function (res) {
+          return res.text().then(function (text) {
+            try { return JSON.parse(text); }
+            catch (e) { throw new Error('网络不稳定，请稍后重试'); }
+          });
+        }).catch(function (err) {
+          if (tries <= 1) throw err;
+          return new Promise(function (r) { setTimeout(r, 1200); }).then(function () {
+            return fetchJsonRetry(url, tries - 1);
+          });
+        });
+      }
       var state = {
         view: 'recommend',
         songs: [],
@@ -1692,8 +1707,7 @@
           $('lyricTitle').textContent = song.name || '';
           $('lyricArtist').textContent = song.artist || '';
           $('lyricLike').classList.toggle('liked', isLiked(song));
-          fetch(API + '/api/lyric?id=' + encodeURIComponent(song.id))
-            .then(function (res) { return res.json(); })
+          fetchJsonRetry(API + '/api/lyric?id=' + encodeURIComponent(song.id))
             .then(function (data) {
               state.lyricLines = parseLyric(data.lyric || '');
               renderLyric(state.lyricLines);
@@ -1939,8 +1953,7 @@
           state._lyricUserScroll = Date.now();
         };
 
-        fetch(API + '/api/lyric?id=' + encodeURIComponent(song.id))
-          .then(function (res) { return res.json(); })
+        fetchJsonRetry(API + '/api/lyric?id=' + encodeURIComponent(song.id))
           .then(function (data) {
             state.lyricLines = parseLyric(data.lyric || '');
             renderLyric(state.lyricLines);
@@ -1977,8 +1990,7 @@
         if (!keyword) return;
         setView('search');
         showSkeleton();
-        fetch(API + '/api/search?keyword=' + encodeURIComponent(keyword))
-          .then(function (res) { return res.json(); })
+        fetchJsonRetry(API + '/api/search?keyword=' + encodeURIComponent(keyword))
           .then(function (songs) {
             if (!Array.isArray(songs)) throw new Error(songs.error || '搜索失败');
             state.searchSongs = songs;
@@ -2008,8 +2020,7 @@
           if (state.view === 'recommend' && state.currentPage === 'home') showCat(0);
         }
         // 后台拉取最新数据
-        fetch(API + '/api/categories')
-          .then(function (res) { return res.json(); })
+        fetchJsonRetry(API + '/api/categories')
           .then(function (cats) {
             if (!Array.isArray(cats) || !cats.length) throw new Error('加载失败');
             state.categories = cats;
@@ -2022,8 +2033,7 @@
           .catch(function () {
             if (state.view === 'recommend') {
               var kw = '抖音热歌';
-              fetch(API + '/api/search?keyword=' + encodeURIComponent(kw))
-                .then(function (res) { return res.json(); })
+              fetchJsonRetry(API + '/api/search?keyword=' + encodeURIComponent(kw))
                 .then(function (songs) {
                   if (!Array.isArray(songs)) throw new Error('加载失败');
                   state.searchSongs = songs;
