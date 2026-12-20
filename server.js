@@ -657,6 +657,115 @@ if(r){fetch('/api/kugou/restore',{method:'POST',headers:{'Content-Type':'applica
 else load();})();
 </script></body></html>`;
 
+
+// ========== 网易云扫码登录（小源用网易云App扫一下，别人打开网站也能听VIP） ==========
+let neteaseAuth = null;
+let neteaseDebug = '';
+try {
+  const saved = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'netease-auth.json'), 'utf8'));
+  if (saved && saved.cookie) neteaseAuth = saved;
+} catch {}
+function neteaseLoggedIn() { return Boolean(neteaseAuth && neteaseAuth.cookie); }
+function neAuthCookieValue() {
+  return neteaseLoggedIn() ? Buffer.from(JSON.stringify(neteaseAuth)).toString('base64url') : '';
+}
+function neRestoreFromCookie(req) {
+  if (neteaseLoggedIn()) return;
+  const m = /(?:^|;\s*)xy_ne=([^;]+)/.exec(req.headers.cookie || '');
+  if (!m) return;
+  try {
+    const saved = JSON.parse(Buffer.from(decodeURIComponent(m[1]), 'base64url').toString('utf8'));
+    if (saved && saved.cookie) {
+      neteaseAuth = saved;
+      try { fs.writeFileSync(path.join(DATA_DIR, 'netease-auth.json'), JSON.stringify(neteaseAuth)); } catch {}
+    }
+  } catch {}
+}
+async function neFetch(url, options) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    return await fetch(url, Object.assign({ signal: ctrl.signal }, options || {}, {
+      headers: Object.assign({ 'User-Agent': UA, Referer: 'https://music.163.com/' }, (options && options.headers) || {}),
+    }));
+  } finally { clearTimeout(timer); }
+}
+async function neteaseQrKey() {
+  const resp = await neFetch('https://music.163.com/api/login/qrcode/unikey?type=1', { method: 'POST' });
+  const data = await resp.json().catch(() => ({}));
+  const key = data.unikey || '';
+  let img = '';
+  if (key) {
+    try {
+      const qrResp = await neFetch('https://api.qrserver.com/v1/create-qr-code/?size=480x480&margin=16&data=' +
+        encodeURIComponent('https://music.163.com/login?codekey=' + key));
+      const buf = Buffer.from(await qrResp.arrayBuffer());
+      if (buf.length > 100) img = 'data:image/png;base64,' + buf.toString('base64');
+    } catch {}
+  }
+  return { key, img };
+}
+async function neteaseQrCheck(key) {
+  const resp = await neFetch(`https://music.163.com/api/login/qrcode/client/login?type=1&key=${encodeURIComponent(key)}&timestamp=${Date.now()}`);
+  const data = await resp.json().catch(() => ({}));
+  const code = Number(data.code || 0);
+  if (code === 803) {
+    const setCookies = (resp.headers.getSetCookie ? resp.headers.getSetCookie() : []) || [];
+    const parts = [];
+    for (const c of setCookies) {
+      const kv = String(c).split(';')[0].trim();
+      if (/^(MUSIC_U|__csrf|MUSIC_A)=/.test(kv)) parts.push(kv);
+    }
+    if (data.cookie) {
+      for (const kv of String(data.cookie).split(';')) {
+        const t = kv.trim();
+        if (/^(MUSIC_U|__csrf|MUSIC_A)=/.test(t) && !parts.some((x) => x.startsWith(t.split('=')[0] + '='))) parts.push(t);
+      }
+    }
+    if (parts.some((x) => x.startsWith('MUSIC_U='))) {
+      neteaseAuth = { cookie: parts.join('; '), time: Date.now() };
+      try { fs.writeFileSync(path.join(DATA_DIR, 'netease-auth.json'), JSON.stringify(neteaseAuth)); } catch {}
+      playUrlCache.clear();
+    }
+  }
+  return code;
+}
+async function neteaseVipUrl(songId) {
+  if (!neteaseLoggedIn()) return '';
+  const headers = { Cookie: neteaseAuth.cookie };
+  const urls = [
+    `https://music.163.com/api/song/enhance/player/url?id=${encodeURIComponent(songId)}&ids=${encodeURIComponent('[' + songId + ']')}&br=320000`,
+    `https://music.163.com/api/song/enhance/player/url/v1?ids=${encodeURIComponent('[' + songId + ']')}&level=exhigh&encodeType=mp3`,
+  ];
+  for (const u of urls) {
+    try {
+      const resp = await neFetch(u, { headers });
+      const data = await resp.json().catch(() => ({}));
+      const item = data && Array.isArray(data.data) ? data.data[0] : null;
+      const url = fixHttpUrl((item && item.url) || '');
+      neteaseDebug = `neVip code=${(item && item.code) || data.code || 0} br=${(item && item.br) || 0} got=${Boolean(url)}`;
+      if (url && url.startsWith('http')) return url;
+    } catch (e) { neteaseDebug = 'neVipErr=' + (e && e.message); }
+  }
+  return '';
+}
+const NETEASE_LOGIN_PAGE = KUGOU_LOGIN_PAGE
+  .replace(/酷狗会员扫码登录/g, '网易云会员扫码登录')
+  .replace('登录后，你的音乐网站就能用你的酷狗会员听完整版歌曲了。', '登录后，别人打开你的音乐网站也能用你的网易云会员听完整版歌曲了。')
+  .replace('点这里打开酷狗确认登录', '点这里打开网易云确认登录')
+  .replace('打开酷狗App → 扫一扫 → 相册', '打开网易云App → 扫一扫 → 相册')
+  .replace('已扫码，请在酷狗App里点确认登录', '已扫码，请在网易云App里点确认登录')
+  .replace('已经登录酷狗会员啦，可以回去听歌了', '已经登录网易云会员啦，可以回去听歌了')
+  .replace(/\/api\/kugou\/qr\/key/g, '/api/netease/qr/key')
+  .replace(/\/api\/kugou\/qr\/check/g, '/api/netease/qr/check')
+  .replace(/\/api\/kugou\/restore/g, '/api/netease/restore')
+  .replace(/xy_kg_restore/g, 'xy_ne_restore')
+  .replace("'https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode='+encodeURIComponent(key)",
+           "'https://music.163.com/login?codekey='+encodeURIComponent(key)")
+  .replace('if(d.status===2)', 'if(d.status===802)')
+  .replace('else if(d.status===4)', 'else if(d.status===803)')
+  .replace('else if(d.status===0)', 'else if(d.status===800)');
+
 // 酷狗严格原唱完整版：中国大陆平台、国内 CDN 直连，适合中国网络。
 // 只接受歌名完全一致、歌手全部是标注原唱、时长接近的版本；付费歌曲接口不给地址时自动放弃。
 async function kugouFullUrl(name, artist, duration) {
@@ -732,6 +841,11 @@ async function resolvePlayUrl(songId, quality, name, artist, duration) {
 }
 
 async function resolvePlayUrlUncached(songId, quality, name, artist, duration) {
+  // 网易云会员已登录：按歌曲ID直接取完整版，点哪首就是哪首
+  if (neteaseLoggedIn()) {
+    const vipUrl = await neteaseVipUrl(songId).catch(() => '');
+    if (vipUrl && vipUrl.startsWith('http')) return vipUrl;
+  }
   // GD 接口限流且间歇 503：只快速试一次，失败立刻走兜底，避免歌曲迟迟不开始播放
   const gdResult = fixHttpUrl(await gdUrl(songId, quality).catch(() => ''));
   if (gdResult && gdResult.startsWith('http')) return gdResult;
@@ -969,6 +1083,7 @@ function userFile(uid) {
 
 async function handleApi(req, res, pathname, query) {
   kgRestoreFromCookie(req);
+  neRestoreFromCookie(req);
   // 音源信息
   if (pathname === '/api/sources') {
     writeJson(res, 200, [SOURCE_INFO]);
@@ -1224,9 +1339,52 @@ async function handleApi(req, res, pathname, query) {
     return true;
   }
 
+  // 网易云扫码登录页与接口
+  if (pathname === '/netease-login') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(NETEASE_LOGIN_PAGE);
+    return true;
+  }
+  if (pathname === '/api/netease/qr/key') {
+    try {
+      const qr = await neteaseQrKey();
+      writeJson(res, 200, { key: qr.key, img: qr.img, loggedIn: neteaseLoggedIn() });
+    } catch { writeJson(res, 502, { error: '二维码生成失败' }); }
+    return true;
+  }
+  if (pathname === '/api/netease/qr/check') {
+    try {
+      const status = await neteaseQrCheck(query.get('key') || '');
+      let restore = '';
+      if (status === 803 && neAuthCookieValue()) {
+        restore = neAuthCookieValue();
+        res.setHeader('Set-Cookie', `xy_ne=${restore}; Path=/; Max-Age=${180 * 24 * 3600}; HttpOnly; Secure; SameSite=Lax`);
+      }
+      writeJson(res, 200, { status, loggedIn: neteaseLoggedIn(), restore });
+    } catch { writeJson(res, 200, { status: 801, loggedIn: neteaseLoggedIn() }); }
+    return true;
+  }
+  if (pathname === '/api/netease/restore' && req.method === 'POST') {
+    try {
+      const body = JSON.parse(await readBody(req));
+      const saved = JSON.parse(Buffer.from(String(body.restore || ''), 'base64url').toString('utf8'));
+      if (saved && saved.cookie) {
+        neteaseAuth = saved;
+        try { fs.writeFileSync(path.join(DATA_DIR, 'netease-auth.json'), JSON.stringify(neteaseAuth)); } catch {}
+        res.setHeader('Set-Cookie', `xy_ne=${neAuthCookieValue()}; Path=/; Max-Age=${180 * 24 * 3600}; HttpOnly; Secure; SameSite=Lax`);
+      }
+    } catch {}
+    writeJson(res, 200, { loggedIn: neteaseLoggedIn() });
+    return true;
+  }
+  if (pathname === '/api/netease/status') {
+    writeJson(res, 200, { loggedIn: neteaseLoggedIn(), debug: neteaseDebug });
+    return true;
+  }
+
   // 轻量健康检查（网站看守保活用，不触发搜索）
   if (pathname === '/healthz') {
-    writeJson(res, 200, { ok: true, kugouVip: kugouLoggedIn(), time: new Date().toISOString() });
+    writeJson(res, 200, { ok: true, kugouVip: kugouLoggedIn(), neteaseVip: neteaseLoggedIn(), time: new Date().toISOString() });
     return true;
   }
 

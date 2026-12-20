@@ -2808,10 +2808,13 @@
     })();
   </script>
 <script>
-(function(){try{var r=localStorage.getItem('xy_kg_restore');if(!r)return;
-fetch('/api/kugou/status').then(function(x){return x.json();}).then(function(d){
-if(!d.loggedIn){fetch('/api/kugou/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({restore:r})});}
-}).catch(function(){});}catch(e){}})();
+(function(){try{
+[['xy_kg_restore','/api/kugou/status','/api/kugou/restore'],['xy_ne_restore','/api/netease/status','/api/netease/restore']].forEach(function(cfg){
+var r=localStorage.getItem(cfg[0]);if(!r)return;
+fetch(cfg[1]).then(function(x){return x.json();}).then(function(d){
+if(!d.loggedIn){fetch(cfg[2],{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({restore:r})});}
+}).catch(function(){});});
+}catch(e){}})();
 </script>
 </body>
 </html>
