@@ -408,6 +408,82 @@ function kgRestoreFromCookie(req) {
   } catch {}
 }
 
+
+async function kgSignedPost(base, urlPath, params, dataObj, extraHeaders) {
+  const clienttime = Math.floor(Date.now() / 1000);
+  const all = Object.assign(
+    { dfid: kgDfid(), mid: kgMid(), uuid: '-', appid: 1005, clientver: 20489, clienttime },
+    params
+  );
+  if (kugouAuth && kugouAuth.token && !all.token) { all.token = kugouAuth.token; all.userid = kugouAuth.userid; }
+  const body = JSON.stringify(dataObj);
+  const salt = 'OIlwieks28dk2k092lksi2UIkp';
+  const str = Object.keys(all).sort().map((k) => `${k}=${all[k]}`).join('');
+  all.signature = kgMd5(salt + str + body + salt);
+  const qs = new URLSearchParams(Object.entries(all).map(([k, v]) => [k, String(v)])).toString();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const resp = await fetch(`${base}${urlPath}?${qs}`, {
+      method: 'POST', signal: ctrl.signal, body,
+      headers: Object.assign({
+        'User-Agent': 'Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi',
+        'Content-Type': 'application/json;charset=utf-8',
+        dfid: String(all.dfid), clienttime: String(clienttime), mid: String(all.mid),
+        'kg-rc': '1', 'kg-thash': '5d816a0', 'kg-rec': '1', 'kg-rf': 'B9EDA08A64250DEFFBCADDEE00F8F25F',
+      }, extraHeaders || {}),
+    });
+    return await resp.json().catch(() => ({}));
+  } finally { clearTimeout(timer); }
+}
+let kugouVipToken = '';
+async function kugouFetchVipToken() {
+  if (kugouVipToken || !kugouAuth || !kugouAuth.token) return kugouVipToken;
+  try {
+    const data = await kgSignedGet('https://kugouvip.kugou.com', '/v1/get_union_vip',
+      { busi_type: 'concept', token: kugouAuth.token, userid: kugouAuth.userid, dfid: kgDfid() }, 'android');
+    const d = (data && data.data) || {};
+    kugouVipToken = d.vip_token || d.viptoken || (d.vip && d.vip.vip_token) || '';
+    kugouDebug += ` vipKeys=${Object.keys(d).join(',').slice(0, 100)} vipTok=${Boolean(kugouVipToken)}`;
+  } catch (e) { kugouDebug += ' vipErr=' + (e && e.message); }
+  return kugouVipToken;
+}
+// 新版取歌接口 v6/priv_url（带会员 token）
+async function kugouV6Url(cand) {
+  const hash = String(cand.hash || '').toLowerCase();
+  const userid = Number((kugouAuth && kugouAuth.userid) || 0);
+  const vipToken = await kugouFetchVipToken();
+  const dataMap = {
+    area_code: '1', behavior: 'play',
+    qualities: ['128', '320', 'flac', 'high'],
+    resource: {
+      album_audio_id: Number(cand.albumAudioId || 0), collect_list_id: '3',
+      collect_time: Date.now(), hash, id: 0, page_id: 1, type: 'audio',
+    },
+    token: (kugouAuth && kugouAuth.token) || '',
+    tracker_param: {
+      all_m: 1, auth: '', is_free_part: 0,
+      key: kgMd5(`${hash}185672dd44712f60bb1736df5a377e821005${kgMid()}${userid}`),
+      module_id: 0, need_climax: 1, need_xcdn: 1, open_time: '',
+      pid: '411', pidversion: '3001', priv_vip_type: '6', viptoken: vipToken || '',
+    },
+    userid: String(userid), vip: 1,
+  };
+  const data = await kgSignedPost('http://gateway.kugou.com', '/v6/priv_url', {}, dataMap,
+    { 'x-router': 'tracker.kugou.com' });
+  const d = (data && data.data) || {};
+  let url = '';
+  const scan = (v) => {
+    if (url || !v) return;
+    if (typeof v === 'string' && v.startsWith('http') && /\.(mp3|m4a|flac)/i.test(v)) { url = fixHttpUrl(v); return; }
+    if (Array.isArray(v)) v.forEach(scan);
+    else if (typeof v === 'object') Object.values(v).forEach(scan);
+  };
+  scan(d);
+  kugouDebug = `v6 errcode=${(data && data.errcode) || 0} status=${(data && data.status) || 0} keys=${Object.keys(d).join(',').slice(0, 120)} got=${Boolean(url)}` + kugouDebug.slice(kugouDebug.indexOf(' vip'));
+  return url && url.startsWith('http') ? url : '';
+}
+
 const KUGOU_LOGIN_PAGE = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>酷狗会员扫码登录 - 小源音乐</title>
@@ -490,7 +566,10 @@ async function kugouFullUrl(name, artist, duration) {
       const kgHeaders = cookie ? { Cookie: cookie, Referer: 'https://www.kugou.com/' } : { Referer: 'https://www.kugou.com/' };
       let url = '';
       // 已扫码登录会员：先走官方 v5/url 带会员身份取完整版
-      if (kugouAuth && kugouAuth.token) url = await kugouV5Url(cand).catch(() => '');
+      if (kugouAuth && kugouAuth.token) {
+        url = await kugouV6Url(cand).catch(() => '');
+        if (!url) url = await kugouV5Url(cand).catch(() => '');
+      }
       if (!url || !url.startsWith('http')) {
         const info = await getJson(`https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=${encodeURIComponent(cand.hash)}`, { timeout: 6000, headers: kgHeaders });
         url = fixHttpUrl((info && info.url) || '');
