@@ -262,7 +262,10 @@ async function kuwoFullUrl(name, artist, quality, wantDuration) {
       // 一档：原唱歌手严格对上；二档：歌名一致且时长几乎相同（多为原版录音换名上传），
       // 保证能完整播放，又尽量不播错版本。翻唱/DJ/伴奏在上面已被拒绝。
       const tier = artistStrict ? 1 : 2;
-      if (tier === 2 && wantDuration > 0 && durationDiff > 12) continue;
+      // 二档必须歌名完全一致且时长差不超过 5 秒，否则宁可播原唱试听也不播错歌
+      if (tier === 2 && (!nameExact || (wantDuration > 0 && durationDiff > 5))) continue;
+      const albumText = kuwoField(chunk, 'ALBUM');
+      if (albumText.includes('翻唱')) continue;
       const playCnt = parseInt(kuwoField(chunk, 'PLAYCNT'), 10) || 0;
       const score = (tier === 1 ? 1000 : 0) + (nameExact ? 100 : 60) + candArtists.length * 5 - durationDiff + Math.min(playCnt, 5000) / 1000;
       if (!best || score > best.score) best = { rid, score };
