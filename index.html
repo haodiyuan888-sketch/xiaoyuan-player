@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.21.6">
+  <meta name="xy-version" content="2026.12.21.7">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#090909">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1832,7 +1832,7 @@
         if (typeof setMediaMeta === 'function') setMediaMeta(song);
         addRecent(song);
 
-        var streamUrl = API + '/api/stream?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || song.source || 'netease') + '&name=' + encodeURIComponent(song.name || '') + '&artist=' + encodeURIComponent(song.artist || '') + '&duration=' + encodeURIComponent(song.duration || '');
+        var streamUrl = API + '/api/stream?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || song.source || 'netease') + '&name=' + encodeURIComponent(song.name || '') + '&artist=' + encodeURIComponent(song.artist || '') + '&duration=' + encodeURIComponent(song.duration || '') + '&t=' + Date.now();
         audio.pause();
         audio.src = streamUrl;
         applyPlayMode();
@@ -2495,7 +2495,7 @@
       $('lyricDownload').addEventListener('click', function () {
         var song = state.currentSong;
         if (!song) { toast('请先播放一首歌'); return; }
-        location.href = API + '/api/download?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || 'netease') + '&name=' + encodeURIComponent((song.name || 'song') + ' - ' + (song.artist || '')) + '&duration=' + encodeURIComponent(song.duration || '');
+        location.href = API + '/api/download?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || 'netease') + '&name=' + encodeURIComponent((song.name || 'song') + ' - ' + (song.artist || '')) + '&duration=' + encodeURIComponent(song.duration || '') + '&t=' + Date.now();
       });
 
       $('downloadBtn').addEventListener('click', function () {
@@ -2512,7 +2512,7 @@
         });
         downloads = downloads.slice(0, 50);
         save('xym_downloads', downloads);
-        location.href = API + '/api/download?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || song.source || 'netease') + '&name=' + encodeURIComponent((song.name || 'song') + ' - ' + (song.artist || '')) + '&duration=' + encodeURIComponent(song.duration || '');
+        location.href = API + '/api/download?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || song.source || 'netease') + '&name=' + encodeURIComponent((song.name || 'song') + ' - ' + (song.artist || '')) + '&duration=' + encodeURIComponent(song.duration || '') + '&t=' + Date.now();
       });
 
       // 默认最大音量
@@ -2587,7 +2587,7 @@
           if (audio.error && audio.error.code === 2 && state.currentSong) {
             var savedTime = audio.currentTime || 0;
             var song = state.currentSong;
-            var streamUrl = API + '/api/stream?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || 'netease') + '&name=' + encodeURIComponent(song.name || '') + '&artist=' + encodeURIComponent(song.artist || '') + '&duration=' + encodeURIComponent(song.duration || '');
+            var streamUrl = API + '/api/stream?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || 'netease') + '&name=' + encodeURIComponent(song.name || '') + '&artist=' + encodeURIComponent(song.artist || '') + '&duration=' + encodeURIComponent(song.duration || '') + '&t=' + Date.now();
             unlockAudio();
             audio.src = streamUrl;
             audio.play().then(function () { audio.currentTime = savedTime; }).catch(function () {});
