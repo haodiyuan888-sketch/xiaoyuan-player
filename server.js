@@ -8,6 +8,8 @@ const path = require('path');
 
 const PORT = process.env.PORT || 3721;
 const LX_REQUEST_KEY = process.env.LX_REQUEST_KEY || '';
+// 小源自己的酷狗会员登录凭证（在 Render 环境变量里填，绝不写进代码/仓库）
+const KUGOU_COOKIE = process.env.KUGOU_COOKIE || '';
 const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const SOURCE_DIR = path.join(ROOT, 'sources');
@@ -304,13 +306,20 @@ async function kugouFullUrl(name, artist, duration) {
     if (!candArtists.length || !candArtists.every((a) => wantArtists.includes(a))) continue;
     const diff = wantDuration > 0 && item.duration ? Math.abs(Number(item.duration) - wantDuration) : 0;
     if (wantDuration > 0 && diff > Math.max(15, wantDuration * 0.08)) continue;
-    candidates.push({ hash: item.hash, diff, artists: candArtists.length });
+    candidates.push({ hash: item.hash, albumId: item.album_id, diff, artists: candArtists.length });
   }
   candidates.sort((a, b) => b.artists - a.artists || a.diff - b.diff);
   for (const cand of candidates.slice(0, 3)) {
     try {
-      const info = await getJson(`https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=${encodeURIComponent(cand.hash)}`, { timeout: 6000 });
-      const url = fixHttpUrl((info && info.url) || '');
+      const kgHeaders = KUGOU_COOKIE ? { Cookie: KUGOU_COOKIE, Referer: 'https://www.kugou.com/' } : { Referer: 'https://www.kugou.com/' };
+      const info = await getJson(`https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=${encodeURIComponent(cand.hash)}`, { timeout: 6000, headers: kgHeaders });
+      let url = fixHttpUrl((info && info.url) || '');
+      if ((!url || !url.startsWith('http')) && KUGOU_COOKIE) {
+        const dfid = (/(?:^|;\s*)kg_dfid=([^;]+)/.exec(KUGOU_COOKIE) || [])[1] || '';
+        const mid = (/(?:^|;\s*)kg_mid=([^;]+)/.exec(KUGOU_COOKIE) || [])[1] || '';
+        const data2 = await getJson(`https://wwwapi.kugou.com/yy/index.php?r=play/getdata&hash=${encodeURIComponent(cand.hash)}&album_id=${encodeURIComponent(cand.albumId || '')}&dfid=${encodeURIComponent(dfid)}&mid=${encodeURIComponent(mid)}&platid=4`, { timeout: 6000, headers: kgHeaders });
+        url = fixHttpUrl((data2 && data2.data && data2.data.play_url) || '');
+      }
       if (url && url.startsWith('http')) return url;
     } catch {}
   }
@@ -779,7 +788,7 @@ async function handleApi(req, res, pathname, query) {
 
   // 轻量健康检查（网站看守保活用，不触发搜索）
   if (pathname === '/healthz') {
-    writeJson(res, 200, { ok: true, time: new Date().toISOString() });
+    writeJson(res, 200, { ok: true, kugouVip: Boolean(KUGOU_COOKIE), time: new Date().toISOString() });
     return true;
   }
 
