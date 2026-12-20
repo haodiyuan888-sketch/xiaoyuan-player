@@ -780,7 +780,7 @@ async function neteaseQrCheck(key) {
 async function neteaseVipUrl(songId, quality) {
   if (!neteaseLoggedIn()) return '';
   const headers = { Cookie: neteaseAuth.cookie };
-  const lossless = String(quality) === '740' || String(quality) === '999';
+  const lossless = String(quality) === '999'; // 无损FLAC体积大、部分手机浏览器播不了，默认走320k完整版
   const urls = [
     ...(lossless ? [`https://music.163.com/api/song/enhance/player/url/v1?ids=${encodeURIComponent('[' + songId + ']')}&level=lossless&encodeType=flac`] : []),
     `https://music.163.com/api/song/enhance/player/url?id=${encodeURIComponent(songId)}&ids=${encodeURIComponent('[' + songId + ']')}&br=320000`,
