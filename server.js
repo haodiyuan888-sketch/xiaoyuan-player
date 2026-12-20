@@ -382,7 +382,7 @@ async function kugouV5Url(cand) {
     const d = (data && data.data) || {};
     const pick = (v) => fixHttpUrl(Array.isArray(v) ? (v[0] || '') : (typeof v === 'string' ? v : ''));
     const url = pick(d.url) || pick(d.backup_url) || pick(d.play_url) || pick(d.playUrl);
-    kugouDebug = `v5 q=${quality} errcode=${(data && data.errcode) || 0} status=${(data && data.status) || 0} keys=${Object.keys(d).join(',').slice(0, 120)} got=${Boolean(url)}`;
+    kugouDebug += ` v5 q=${quality} errcode=${(data && data.errcode) || 0} status=${(data && data.status) || 0} keys=${Object.keys(d).join(',').slice(0, 120)} got=${Boolean(url)}`;
     if (url && url.startsWith('http')) return url;
   }
   return '';
@@ -484,6 +484,77 @@ async function kugouV6Url(cand) {
   return url && url.startsWith('http') ? url : '';
 }
 
+
+const KG_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
+MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDIAG7QOELSYoIJvTFJhMpe1s/gbjDJX51HBNnEl5HXqTW6lQ7LC8jr9fWZTwusknp+sVGzwd40MwP6U5yDE27M/X1+UR4tvOGOqp94TJtQ1EPnWGWXngpeIW5GxoQGao1rmYWAu6oi1z9XkChrsUdC6DJE5E221wf/4WLFxwAtRQIDAQAB
+-----END PUBLIC KEY-----`;
+function kgPlaylistAesEncrypt(dataObj) {
+  const key = crypto.randomBytes(3).toString('hex');
+  const md5Key = kgMd5(key);
+  const cipher = crypto.createCipheriv('aes-128-cbc',
+    Buffer.from(md5Key.substring(0, 16)), Buffer.from(md5Key.substring(16, 32)));
+  const str = Buffer.concat([cipher.update(JSON.stringify(dataObj), 'utf8'), cipher.final()]).toString('base64');
+  return { key, str };
+}
+function kgPlaylistAesDecrypt(base64, key) {
+  const md5Key = kgMd5(key);
+  const decipher = crypto.createDecipheriv('aes-128-cbc',
+    Buffer.from(md5Key.substring(0, 16)), Buffer.from(md5Key.substring(16, 32)));
+  const text = Buffer.concat([decipher.update(Buffer.from(base64, 'base64')), decipher.final()]).toString('utf8');
+  try { return JSON.parse(text); } catch { return text; }
+}
+// 注册设备拿 dfid：酷狗取歌接口认注册过的设备，没注册时返回空地址
+async function kugouRegisterDev() {
+  if (!kugouAuth || kugouAuth.registered) return;
+  const guid = kgMd5('xiaoyuan-' + kugouAuth.userid).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/, '$1-$2-$3-$4-$5');
+  const dataMap = {
+    availableRamSize: 4983533568, availableRomSize: 48114719, availableSDSize: 48114717,
+    basebandVer: '', batteryLevel: 100, batteryStatus: 3, brand: 'Redmi',
+    buildSerial: 'unknown', device: 'marble', imei: guid, imsi: '',
+    manufacturer: 'Xiaomi', uuid: guid, accelerometer: false, accelerometerValue: '',
+    gravity: false, gravityValue: '', gyroscope: false, gyroscopeValue: '',
+    light: false, lightValue: '', magnetic: false, magneticValue: '',
+    orientation: false, orientationValue: '', pressure: false, pressureValue: '',
+    step_counter: false, step_counterValue: '', temperature: false, temperatureValue: '',
+  };
+  const aes = kgPlaylistAesEncrypt(dataMap);
+  const pParam = crypto.publicEncrypt(
+    { key: KG_PUBLIC_KEY, padding: crypto.constants.RSA_PKCS1_PADDING },
+    Buffer.from(JSON.stringify({ aes: aes.key, uid: Number(kugouAuth.userid) || 0, token: kugouAuth.token }))
+  ).toString('hex');
+  const clienttime = Math.floor(Date.now() / 1000);
+  const params = {
+    dfid: '-', mid: kgMid(), uuid: '-', appid: 1005, clientver: 20489, clienttime,
+    token: kugouAuth.token, userid: kugouAuth.userid, part: 1, platid: 1, p: pParam,
+  };
+  const salt = 'OIlwieks28dk2k092lksi2UIkp';
+  const str = Object.keys(params).sort().map((k) => `${k}=${params[k]}`).join('');
+  params.signature = kgMd5(salt + str + aes.str + salt);
+  const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const resp = await fetch(`https://userservice.kugou.com/risk/v3/r_register_dev?${qs}`, {
+      method: 'POST', signal: ctrl.signal, body: aes.str,
+      headers: {
+        'User-Agent': 'Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi',
+        dfid: '-', clienttime: String(clienttime), mid: kgMid(),
+        'kg-rc': '1', 'kg-thash': '5d816a0', 'kg-rec': '1', 'kg-rf': 'B9EDA08A64250DEFFBCADDEE00F8F25F',
+      },
+    });
+    const buf = Buffer.from(await resp.arrayBuffer());
+    let body = null;
+    try { body = kgPlaylistAesDecrypt(buf.toString('base64'), aes.key); } catch {}
+    kugouDebug += ` regStatus=${body && body.status} regDfid=${Boolean(body && body.data && body.data.dfid)}`;
+    if (body && body.status === 1 && body.data && body.data.dfid) {
+      kugouAuth.dfid = String(body.data.dfid);
+      kugouAuth.registered = true;
+      kugouVipToken = '';
+      try { fs.writeFileSync(path.join(DATA_DIR, 'kugou-auth.json'), JSON.stringify(kugouAuth)); } catch {}
+    }
+  } finally { clearTimeout(timer); }
+}
+
 const KUGOU_LOGIN_PAGE = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>酷狗会员扫码登录 - 小源音乐</title>
@@ -569,6 +640,7 @@ async function kugouFullUrl(name, artist, duration) {
       let url = '';
       // 已扫码登录会员：先走官方 v5/url 带会员身份取完整版
       if (kugouAuth && kugouAuth.token) {
+        await kugouRegisterDev().catch((e) => { kugouDebug += ' regErr=' + (e && e.message); });
         url = await kugouV6Url(cand).catch(() => '');
         if (!url) url = await kugouV5Url(cand).catch(() => '');
       }
