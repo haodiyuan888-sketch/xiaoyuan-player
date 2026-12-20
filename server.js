@@ -691,7 +691,11 @@ async function neFetch(url, options) {
   } finally { clearTimeout(timer); }
 }
 async function neteaseQrKey() {
-  const resp = await neFetch('https://music.163.com/api/login/qrcode/unikey?type=1', { method: 'POST' });
+  const resp = await neFetch('https://interface.music.163.com/api/login/qrcode/unikey', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'type=3',
+  });
   const data = await resp.json().catch(() => ({}));
   const key = data.unikey || '';
   let img = '';
@@ -706,7 +710,11 @@ async function neteaseQrKey() {
   return { key, img };
 }
 async function neteaseQrCheck(key) {
-  const resp = await neFetch(`https://music.163.com/api/login/qrcode/client/login?type=1&key=${encodeURIComponent(key)}&timestamp=${Date.now()}`);
+  const resp = await neFetch('https://interface.music.163.com/api/login/qrcode/client/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: `type=3&key=${encodeURIComponent(key)}&timestamp=${Date.now()}`,
+  });
   const data = await resp.json().catch(() => ({}));
   const code = Number(data.code || 0);
   neteaseDebug = 'qrCheck=' + code;
