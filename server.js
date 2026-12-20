@@ -1233,7 +1233,7 @@ async function handleApi(req, res, pathname, query) {
     if (!id) writeJson(res, 400, { error: '缺少歌曲 ID' });
     else {
       try { writeJson(res, 200, await gdLyric(id)); }
-      catch { writeJson(res, 200, { lyric: '' }); }
+      catch { writeJson(res, 200, { lyric: '', tlyric: '' }); }
     }
     return true;
   }
@@ -1257,7 +1257,8 @@ async function handleApi(req, res, pathname, query) {
   // 流媒体
   if (pathname === '/api/stream') {
     const songId = String(query.get('id') || '').trim();
-    const quality = String(query.get('quality') || '740');
+    let quality = String(query.get('quality') || '740');
+    if (quality === '999') quality = '740'; // 播放走极高320k，无损FLAC只用于下载
     if (!songId) {
       res.writeHead(400, { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('缺少歌曲 ID');
@@ -1305,7 +1306,8 @@ async function handleApi(req, res, pathname, query) {
   // 下载（代理转发 CDN 流，确保 Content-Disposition 生效）
   if (pathname === '/api/download') {
     const id = String(query.get('id') || '').trim();
-    const quality = String(query.get('quality') || '740');
+    let quality = String(query.get('quality') || '740');
+    if (neteaseLoggedIn() && quality === '740') quality = '999'; // 会员下载无损，与会员特权一致
     const name = String(query.get('name') || 'song').replace(/[\\/:*?"<>|]/g, '_');
     if (!id) { res.writeHead(400, CORS); res.end('缺少歌曲 ID'); }
     else {
@@ -1317,7 +1319,7 @@ async function handleApi(req, res, pathname, query) {
           res.writeHead = function (code, headers) {
             origWriteHead(code, {
               ...headers,
-              'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}.mp3`,
+              'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}.${/\.flac(\?|$)/i.test(cdnUrl) ? 'flac' : 'mp3'}`,
               'Cache-Control': 'no-store',
             });
           };
