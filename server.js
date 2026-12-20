@@ -283,6 +283,39 @@ async function kuwoFullUrl(name, artist, quality, wantDuration) {
 
 const playUrlCache = new Map();
 
+// 酷狗严格原唱完整版：中国大陆平台、国内 CDN 直连，适合中国网络。
+// 只接受歌名完全一致、歌手全部是标注原唱、时长接近的版本；付费歌曲接口不给地址时自动放弃。
+async function kugouFullUrl(name, artist, duration) {
+  if (!name || !artist) return '';
+  const wantName = normalizeText(name);
+  const wantArtists = String(artist).split(/\/|、|,|，|&/).map(normalizeText).filter(Boolean);
+  const wantDuration = Number(duration) || 0;
+  const badMarkers = ['dj', 'remix', '伴奏', '翻唱', '铃声', '纯音乐', 'live', '现场', '演唱会', '网友改编', '抖音', '变速', '串烧', 'cover'];
+  const keyword = encodeURIComponent(`${name} ${wantArtists[0] || ''}`.trim());
+  const data = await getJson(`http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword=${keyword}&page=1&pagesize=20&showtype=1`, { timeout: 6000 });
+  const list = data && data.data && Array.isArray(data.data.info) ? data.data.info : [];
+  const candidates = [];
+  for (const item of list) {
+    const candName = normalizeText(item.songname || '');
+    if (candName !== wantName) continue;
+    const rawName = String(item.songname || '').toLowerCase();
+    if (badMarkers.some((m) => rawName.includes(m) && !String(name).toLowerCase().includes(m))) continue;
+    const candArtists = String(item.singername || '').split(/、|,|，|&|\//).map(normalizeText).filter(Boolean);
+    if (!candArtists.length || !candArtists.every((a) => wantArtists.includes(a))) continue;
+    const diff = wantDuration > 0 && item.duration ? Math.abs(Number(item.duration) - wantDuration) : 0;
+    if (wantDuration > 0 && diff > Math.max(15, wantDuration * 0.08)) continue;
+    candidates.push({ hash: item.hash, diff, artists: candArtists.length });
+  }
+  candidates.sort((a, b) => b.artists - a.artists || a.diff - b.diff);
+  for (const cand of candidates.slice(0, 3)) {
+    try {
+      const info = await getJson(`https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo&hash=${encodeURIComponent(cand.hash)}`, { timeout: 6000 });
+      const url = fixHttpUrl((info && info.url) || '');
+      if (url && url.startsWith('http')) return url;
+    } catch {}
+  }
+  return '';
+}
 async function resolvePlayUrl(songId, quality, name, artist, duration) {
   const cacheKey = `${songId}|${quality}|${name || ''}`;
   const cached = playUrlCache.get(cacheKey);
@@ -299,9 +332,13 @@ async function resolvePlayUrlUncached(songId, quality, name, artist, duration) {
   // GD 接口限流且间歇 503：只快速试一次，失败立刻走兜底，避免歌曲迟迟不开始播放
   const gdResult = fixHttpUrl(await gdUrl(songId, quality).catch(() => ''));
   if (gdResult && gdResult.startsWith('http')) return gdResult;
-  // 酷我同名完整版（GD 不可用时避免网易云 30 秒试听）
+  // 中国网络多源竞速：酷我 + 酷狗严格原唱完整版并行，谁先拿到用谁（都是国内 CDN）
   try {
-    const url = await kuwoFullUrl(name, artist, quality, Number(duration) || 0);
+    const results = await Promise.all([
+      kuwoFullUrl(name, artist, quality, Number(duration) || 0).catch(() => ''),
+      kugouFullUrl(name, artist, Number(duration) || 0).catch(() => ''),
+    ]);
+    const url = results.find((u) => u && u.startsWith('http'));
     if (url) return url;
   } catch {}
   // LX Music API 兜底（没配密钥时跳过，避免每首歌白等超时）
