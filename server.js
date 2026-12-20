@@ -76,7 +76,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2026.12.21.3';
+const APP_VERSION = '2026.12.21.4';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -1113,36 +1113,30 @@ async function playlistSongs(pid) {
 
 // ========== 流媒体代理 ==========
 
-function streamRemote(req, res, target, depth, onFail, isImage) {
-  if (depth > 5) { onFail(); return; }
-  let parsed;
-  try { parsed = new URL(target); } catch { onFail(); return; }
-  const client = parsed.protocol === 'https:' ? https : http;
-  const isNeteaseCDN = target.includes('music.126.net') || target.includes('music.163.com');
-  const headers = { ...(isNeteaseCDN ? NETEASE_HEADERS : DEFAULT_HEADERS) };
-  if (req.headers.range) headers.Range = req.headers.range;
-
-  const upstreamReq = client.get(parsed, { headers, timeout: 12000, agent: isNeteaseCDN ? keepAliveAgent : undefined }, (upstream) => {
-    if (upstream.statusCode >= 300 && upstream.statusCode < 400 && upstream.headers.location) {
-      upstream.resume();
-      streamRemote(req, res, new URL(upstream.headers.location, parsed).toString(), depth + 1, onFail, isImage);
-      return;
-    }
-    if (upstream.statusCode >= 400) { upstream.resume(); onFail(); return; }
+async function streamRemote(req, res, target, depth, onFail, isImage) {
+  // 用 fetch 中转（https.get 到网易云CDN有TLS兼容问题，fetch 正常）。
+  // 会员直链绑定服务器IP，只有服务器中转才能播；Range 透传支持拖动进度。
+  try {
+    const isNeteaseCDN = target.includes('music.126.net') || target.includes('music.163.com');
+    const headers = { ...(isNeteaseCDN ? NETEASE_HEADERS : DEFAULT_HEADERS) };
+    if (req.headers.range) headers.Range = req.headers.range;
+    const upstream = await fetch(target, { headers, redirect: 'follow' });
+    if (!upstream.ok && upstream.status !== 206) { onFail(); return; }
     const headersOut = {
       ...CORS,
-      'Content-Type': upstream.headers['content-type'] || (isImage ? 'image/jpeg' : 'audio/mpeg'),
+      'Content-Type': upstream.headers.get('content-type') || (isImage ? 'image/jpeg' : 'audio/mpeg'),
       'Accept-Ranges': 'bytes',
       'Cache-Control': isImage ? 'public, max-age=86400' : 'no-store',
     };
-    if (upstream.headers['content-length']) headersOut['Content-Length'] = upstream.headers['content-length'];
-    if (upstream.headers['content-range']) headersOut['Content-Range'] = upstream.headers['content-range'];
+    const len = upstream.headers.get('content-length');
+    const range = upstream.headers.get('content-range');
+    if (len) headersOut['Content-Length'] = len;
+    if (range) headersOut['Content-Range'] = range;
     if (res.headersSent) return;
-    res.writeHead(upstream.statusCode === 206 ? 206 : 200, headersOut);
-    upstream.pipe(res);
-  });
-  upstreamReq.on('timeout', () => upstreamReq.destroy(new Error('音频请求超时')));
-  upstreamReq.on('error', onFail);
+    res.writeHead(upstream.status === 206 ? 206 : 200, headersOut);
+    const { Readable } = require('stream');
+    Readable.fromWeb(upstream.body).pipe(res);
+  } catch { onFail(); }
 }
 
 // ========== 数据持久化 ==========
@@ -1299,7 +1293,7 @@ async function handleApi(req, res, pathname, query) {
           // 避免跨境链路慢导致播放失败/卡顿。其他来源才走代理。
           // 网易云会员直链已按听歌手机IP取链（见 clientIpOf），手机直连国内CDN即可；
           // 服务器中转实测被CDN拒绝，不能走中转。
-          const domestic = /(kuwo\.cn|kugou\.com|music\.126\.net|music\.163\.com)/.test(cdnUrl);
+          const domestic = /(kuwo\.cn|kugou\.com)/.test(cdnUrl);
           if (domestic) {
             res.writeHead(302, { ...CORS, Location: cdnUrl, 'Cache-Control': 'no-store' });
             res.end();
