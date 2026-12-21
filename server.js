@@ -76,7 +76,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2026.12.21.7';
+const APP_VERSION = '2026.12.21.8';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {

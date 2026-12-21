@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.21.7">
+  <meta name="xy-version" content="2026.12.21.8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#090909">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -359,7 +359,7 @@
       min-height: 100%;
       object-fit: cover;
       object-position: 58% center;
-      filter: brightness(.86) saturate(1.1) contrast(1.04);
+      filter: brightness(1.18) saturate(1.15) contrast(1.06);
       pointer-events: none;
       touch-action: none;
       -webkit-user-drag: none;
@@ -1307,6 +1307,13 @@
     @media (max-width:620px){ .xy-fab{bottom:178px} .xy-tools{bottom:236px} .xy-top{bottom:124px} }
         .xy-vip{display:inline-block;vertical-align:2px;font-size:10px;font-weight:700;color:#8a5a00;background:linear-gradient(120deg,#ffe9a8,#ffc94d);border-radius:4px;padding:1px 5px;margin-left:4px}
       .lyric-trans{font-size:.62em;opacity:.65;margin-top:2px;font-weight:400}
+          .song{transition:background .2s,transform .2s}
+      .song:hover{background:rgba(255,255,255,.75)}
+      .song.playing{background:linear-gradient(90deg,rgba(243,92,120,.10),rgba(240,140,46,.08))}
+      .panel{backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+      .quick-card{transition:transform .2s,box-shadow .2s}
+      .quick-card:hover{transform:translateY(-3px);box-shadow:0 12px 28px rgba(80,90,140,.18)}
+      .lyric-line.active{text-shadow:0 0 18px rgba(255,255,255,.55)}
     </style>
 </head>
 <body>
@@ -2731,38 +2738,13 @@
       setView('recommend');
       if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () {});
 
-      // ===== 优化包：搜索历史/热词、工具箱（定时关闭/倍速/歌词字号/主题色/分享）、回到顶部、快捷键 =====
+      // ===== 优化包：工具箱（定时关闭/倍速/歌词字号/主题色/分享）、回到顶部、快捷键 =====
       (function () {
-        var hotWords = ['周杰伦','薛之谦','林俊杰','邓紫棋','抖音热歌','民谣','夜曲','晴天'];
-        var chips = document.createElement('div'); chips.className = 'xy-chips';
-        var topEl = document.querySelector('.top');
-        if (topEl && topEl.parentNode) topEl.parentNode.insertBefore(chips, topEl.nextSibling);
-        function renderChips() {
-          var hist = [];
-          try { hist = JSON.parse(localStorage.getItem('xy-search-history') || '[]'); } catch (e) {}
-          chips.innerHTML = '';
-          hist.slice(0,6).forEach(function (w) {
-            var b=document.createElement('button'); b.className='xy-chip'; b.textContent='◷ '+w;
-            b.onclick=function(){ $('keyword').value=w; search(w); }; chips.appendChild(b);
-          });
-          hotWords.forEach(function (w) {
-            var b=document.createElement('button'); b.className='xy-chip hot'; b.textContent='🔥 '+w;
-            b.onclick=function(){ $('keyword').value=w; search(w); }; chips.appendChild(b);
-          });
-        }
-        renderChips();
-        $('searchForm').addEventListener('submit', function () {
-          var w = $('keyword').value.trim(); if (!w) return;
-          var hist=[]; try{hist=JSON.parse(localStorage.getItem('xy-search-history')||'[]');}catch(e){}
-          hist=[w].concat(hist.filter(function(x){return x!==w;})).slice(0,10);
-          try{localStorage.setItem('xy-search-history',JSON.stringify(hist));}catch(e){}
-          renderChips();
-        });
-
         var fab=document.createElement('button'); fab.className='xy-fab'; fab.textContent='✦'; fab.title='实用工具';
         var tools=document.createElement('div'); tools.className='xy-tools';
         tools.innerHTML='<h3>实用工具</h3>'
           +'<div class="xy-row"><span>定时关闭</span><span class="xy-seg" id="xySleep"><button data-m="0" class="on">关</button><button data-m="15">15分</button><button data-m="30">30分</button><button data-m="60">60分</button></span></div>'
+          +'<div class="xy-row"><span>播放音质</span><span class="xy-seg" id="xyQuality"><button data-q="128">标准</button><button data-q="740">极高320k</button><button data-q="999">无损</button></span></div>'
           +'<div class="xy-row"><span>播放倍速</span><span class="xy-seg" id="xySpeed"><button data-s="0.75">0.75</button><button data-s="1" class="on">1.0</button><button data-s="1.25">1.25</button><button data-s="1.5">1.5</button></span></div>'
           +'<div class="xy-row"><span>歌词字号</span><span class="xy-seg" id="xyFont"><button data-f="-2">A-</button><button data-f="2">A+</button></span></div>'
           +'<div class="xy-row"><span>主题色</span><span class="xy-seg" id="xyTheme"></span></div>'
@@ -2779,6 +2761,19 @@
           var m=Number(b.dataset.m);
           if(m>0){ sleepTimer=setTimeout(function(){ audio.pause(); toast('定时关闭：已停止播放'); },m*60000); toast(m+' 分钟后自动停止播放'); }
           else toast('定时关闭已取消');
+        });
+        var qBox=tools.querySelector('#xyQuality');
+        function markQuality(){ Array.prototype.forEach.call(qBox.children,function(x){ x.classList.toggle('on', x.dataset.q===String(state.quality)); }); }
+        markQuality();
+        qBox.addEventListener('click',function(e){
+          var b=e.target.closest('button'); if(!b) return;
+          state.quality=b.dataset.q; save('xym_quality', state.quality); markQuality();
+          toast(state.quality==='999' ? '已选无损音质（下载无损，播放自动用极高320k保证能播）' : '音质已切换：'+b.textContent);
+          if(state.currentSong && state.currentIndex>=0){
+            var pos=audio.currentTime||0, wasPlaying=!audio.paused;
+            playAt(state.currentIndex,{autoplay:wasPlaying});
+            audio.addEventListener('loadedmetadata',function seekOnce(){ audio.removeEventListener('loadedmetadata',seekOnce); try{audio.currentTime=pos;}catch(err){} });
+          }
         });
         tools.querySelector('#xySpeed').addEventListener('click',function(e){
           var b=e.target.closest('button'); if(!b) return;
