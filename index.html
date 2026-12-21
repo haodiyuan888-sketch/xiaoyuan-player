@@ -2,9 +2,8 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.21.11">
-  <link rel="preload" href="/1.mp4" as="video" type="video/mp4" fetchpriority="high">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="xy-version" content="2026.12.21.12">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#090909">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="小源音乐">
@@ -2716,7 +2715,7 @@
         var preloadBg = function () {
           try { fetch('/1.mp4', { cache: 'force-cache' }).catch(function () {}); } catch (e) {}
         };
-        preloadBg(); // 立即预加载原高清背景，不等空闲
+        setTimeout(function(){ if('requestIdleCallback' in window) requestIdleCallback(preloadBg,{timeout:8000}); else preloadBg(); }, 8000); // 页面先加载完，空闲时再预加载背景，不抢网速
         // 锁死背景：歌词页里除歌词列表和进度条外，手指滑动一律不带动页面/视频
         $('lyricOverlay').addEventListener('touchmove', function (e) {
           if (e.target.closest && (e.target.closest('#lyricBody') || e.target.closest('.lyric-seek'))) return;
