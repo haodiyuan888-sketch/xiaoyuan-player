@@ -1,5 +1,5 @@
 // 小源音乐 Service Worker：Stale-While-Revalidate + 防错缓
-const CACHE_NAME = 'xiaoyuan-player-2026.12.21.10';
+const CACHE_NAME = 'xiaoyuan-player-2026.12.21.11';
 const ASSETS = ['/', '/index.html', '/manifest.json', '/icon-192.png', '/icon-512.png', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -26,30 +26,34 @@ self.addEventListener('fetch', (event) => {
   // API、音频流和背景视频不走 SW（Range 请求经 SW 会导致视频不动/播放异常）
   if (url.pathname.startsWith('/api/')) return;
   if (url.pathname === '/1.mp4') {
-    // 背景视频原高清缓存：首次后台存完整文件，之后从缓存分段返回，秒开不降画质
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME);
-      let cached = await cache.match('/1.mp4');
-      if (!cached) {
+      const cached = await cache.match('/1.mp4');
+      if (cached) {
+        const range = event.request.headers.get('range');
+        if (!range) return cached;
+        const buf = await cached.arrayBuffer();
+        const m = /bytes=(\d+)-(\d*)/.exec(range);
+        const start = m ? Number(m[1]) : 0;
+        const end = m && m[2] ? Math.min(Number(m[2]), buf.byteLength - 1) : buf.byteLength - 1;
+        return new Response(buf.slice(start, end + 1), {
+          status: 206,
+          headers: {
+            'Content-Type': 'video/mp4',
+            'Content-Range': `bytes ${start}-${end}/${buf.byteLength}`,
+            'Content-Length': String(end - start + 1),
+            'Accept-Ranges': 'bytes',
+          },
+        });
+      }
+      // 未缓存时分段请求直通网络先播起来，同时后台存完整高清文件供下次秒开
+      if (!event.request.headers.has('range')) {
         const resp = await fetch('/1.mp4');
-        if (resp.ok) { cache.put('/1.mp4', resp.clone()); }
+        if (resp.ok) cache.put('/1.mp4', resp.clone());
         return resp;
       }
-      const range = event.request.headers.get('range');
-      if (!range) return cached;
-      const buf = await cached.arrayBuffer();
-      const m = /bytes=(\d+)-(\d*)/.exec(range);
-      const start = m ? Number(m[1]) : 0;
-      const end = m && m[2] ? Math.min(Number(m[2]), buf.byteLength - 1) : buf.byteLength - 1;
-      return new Response(buf.slice(start, end + 1), {
-        status: 206,
-        headers: {
-          'Content-Type': 'video/mp4',
-          'Content-Range': `bytes ${start}-${end}/${buf.byteLength}`,
-          'Content-Length': String(end - start + 1),
-          'Accept-Ranges': 'bytes',
-        },
-      });
+      fetch('/1.mp4').then((r) => { if (r.ok) cache.put('/1.mp4', r); }).catch(() => {});
+      return fetch(event.request);
     })());
     return;
   }
