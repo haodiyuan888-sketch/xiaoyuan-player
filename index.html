@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.21.9">
+  <meta name="xy-version" content="2026.12.21.10">
   <link rel="preload" href="/1.mp4" as="video" type="video/mp4" fetchpriority="high">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#090909">
@@ -1287,10 +1287,6 @@
     .quick-card { transition:transform .25s ease, box-shadow .25s ease; }
     .play-btn { transition:transform .2s ease; }
     .play-btn:active { transform:scale(.92); }
-    .xy-chips { display:flex; flex-wrap:wrap; gap:7px; margin:10px 2px 2px; }
-    .xy-chip { border:1px solid rgba(120,140,190,.22); background:rgba(255,255,255,.78); color:#55627d; border-radius:999px; padding:5px 12px; font-size:12px; cursor:pointer; transition:all .2s; }
-    .xy-chip:hover { background:var(--xy-accent); color:#fff; border-color:transparent; }
-    .xy-chip.hot { color:var(--xy-accent); border-color:rgba(243,92,120,.35); }
     .xy-fab { position:fixed; right:16px; bottom:150px; z-index:60; width:48px; height:48px; border-radius:50%; border:none; cursor:pointer; color:#fff; font-size:20px; background:linear-gradient(135deg,var(--xy-accent),#ff8878); box-shadow:0 12px 28px rgba(243,92,120,.38); transition:transform .2s; }
     .xy-fab:active { transform:scale(.92); }
     .xy-tools { position:fixed; right:16px; bottom:208px; z-index:60; width:238px; background:rgba(255,255,255,.94); backdrop-filter:blur(18px); border:1px solid rgba(255,255,255,.9); border-radius:18px; box-shadow:0 20px 50px rgba(70,90,140,.22); padding:14px; display:none; }
@@ -1459,7 +1455,7 @@
         currentIndex: -1,
         playing: false,
         playMode: load('xym_mode') || 'list',
-        quality: load('xym_quality') || '740',
+        quality: '740',
         volume: 1.0,
         resume: load('xym_resume'),
         source: { key: 'unified', name: '统一音乐源', files: [] },
@@ -2744,7 +2740,6 @@
         var tools=document.createElement('div'); tools.className='xy-tools';
         tools.innerHTML='<h3>实用工具</h3>'
           +'<div class="xy-row"><span>定时关闭</span><span class="xy-seg" id="xySleep"><button data-m="0" class="on">关</button><button data-m="15">15分</button><button data-m="30">30分</button><button data-m="60">60分</button></span></div>'
-          +'<div class="xy-row"><span>播放音质</span><span class="xy-seg" id="xyQuality"><button data-q="128">标准</button><button data-q="740">极高320k</button><button data-q="999">无损</button></span></div>'
           +'<div class="xy-row"><span>播放倍速</span><span class="xy-seg" id="xySpeed"><button data-s="0.75">0.75</button><button data-s="1" class="on">1.0</button><button data-s="1.25">1.25</button><button data-s="1.5">1.5</button></span></div>'
           +'<div class="xy-row"><span>歌词字号</span><span class="xy-seg" id="xyFont"><button data-f="-2">A-</button><button data-f="2">A+</button></span></div>'
           +'<div class="xy-row"><span>主题色</span><span class="xy-seg" id="xyTheme"></span></div>'
@@ -2761,19 +2756,6 @@
           var m=Number(b.dataset.m);
           if(m>0){ sleepTimer=setTimeout(function(){ audio.pause(); toast('定时关闭：已停止播放'); },m*60000); toast(m+' 分钟后自动停止播放'); }
           else toast('定时关闭已取消');
-        });
-        var qBox=tools.querySelector('#xyQuality');
-        function markQuality(){ Array.prototype.forEach.call(qBox.children,function(x){ x.classList.toggle('on', x.dataset.q===String(state.quality)); }); }
-        markQuality();
-        qBox.addEventListener('click',function(e){
-          var b=e.target.closest('button'); if(!b) return;
-          state.quality=b.dataset.q; save('xym_quality', state.quality); markQuality();
-          toast(state.quality==='999' ? '已选无损音质（下载无损，播放自动用极高320k保证能播）' : '音质已切换：'+b.textContent);
-          if(state.currentSong && state.currentIndex>=0){
-            var pos=audio.currentTime||0, wasPlaying=!audio.paused;
-            playAt(state.currentIndex,{autoplay:wasPlaying});
-            audio.addEventListener('loadedmetadata',function seekOnce(){ audio.removeEventListener('loadedmetadata',seekOnce); try{audio.currentTime=pos;}catch(err){} });
-          }
         });
         tools.querySelector('#xySpeed').addEventListener('click',function(e){
           var b=e.target.closest('button'); if(!b) return;
