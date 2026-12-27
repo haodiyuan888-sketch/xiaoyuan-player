@@ -23,8 +23,8 @@
       --text: #1c1a18;
       --muted: #776f68;
       --soft: #aaa29a;
-      --accent: #e8873a;
-      --accent-2: #1f9d84;
+      --accent: #ef7aa5;
+      --accent-2: #f7b1c8;
       --danger: #d65a4a;
       --shadow: 0 14px 40px rgba(67, 45, 27, .1);
     }
@@ -36,8 +36,8 @@
         --text: #e0e0e0;
         --muted: #999;
         --soft: #666;
-        --accent: #f0934c;
-        --accent-2: #2aaf9a;
+        --accent: #ef7aa5;
+        --accent-2: #f7b1c8;
         --danger: #e0554a;
         --shadow: 0 14px 40px rgba(0, 0, 0, .4);
       }
@@ -695,7 +695,7 @@
     }
 
     /* 玻璃唱片风：保留轻量布局，强化层次与小屏可用性 */
-    :root { --ink: #16221f; --aurora: #1f8b72; --warm: #ef8d45; --surface: rgba(255,255,255,.78); }
+    :root { --ink: #16221f; --aurora: #ef7aa5; --warm: #ef8d45; --surface: rgba(255,255,255,.78); }
     body { background: radial-gradient(circle at 8% -10%, rgba(239,141,69,.18), transparent 31rem), radial-gradient(circle at 95% 10%, rgba(31,139,114,.16), transparent 28rem), var(--bg); }
     body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .35; background-image: linear-gradient(rgba(22,34,31,.025) 1px, transparent 1px), linear-gradient(90deg, rgba(22,34,31,.025) 1px, transparent 1px); background-size: 32px 32px; }
     .app { padding-top: clamp(18px, 4vw, 46px); }
@@ -750,7 +750,7 @@
     }
 
     /* 沉浸式音乐流：借鉴短视频音乐产品的浏览节奏，不使用第三方品牌资产 */
-    :root { --soda-bg: #090909; --soda-card: #151515; --soda-text: #f7f7f7; --soda-muted: rgba(255,255,255,.58); --soda-accent: #ff4053; }
+    :root { --soda-bg: #090909; --soda-card: #151515; --soda-text: #f7f7f7; --soda-muted: rgba(255,255,255,.58); --soda-accent: #ef7aa5; }
     html { background: var(--soda-bg); }
     body { background: var(--soda-bg); color: var(--soda-text); padding-bottom: 116px; font-family: "PingFang SC", "Microsoft YaHei", sans-serif; }
     body::before { display: none; }
@@ -1072,7 +1072,7 @@
       .chart-song { grid-template-columns: 26px 32px minmax(0, 1fr) auto; padding: 6px 8px; gap: 5px; }
     }
     /* 明亮渐变主题：桌面与手机统一的柔和玻璃视觉 */
-    :root, :root[data-theme="sunset"] { --pastel-a: #fff1df; --pastel-b: #e8f3ff; --pastel-c: #f3e8ff; --pastel-ink: #27324a; --pastel-muted: #74809a; --pastel-accent: #f35c78; --pastel-panel: rgba(255,255,255,.70); --pastel-line: rgba(91,111,148,.14); }
+    :root, :root[data-theme="sunset"] { --pastel-a: #fff1df; --pastel-b: #e8f3ff; --pastel-c: #f3e8ff; --pastel-ink: #27324a; --pastel-muted: #74809a; --pastel-accent: #ef7aa5; --pastel-panel: rgba(255,255,255,.70); --pastel-line: rgba(91,111,148,.14); }
     :root[data-theme="mint"] { --pastel-a: #e8fff5; --pastel-b: #e5f2ff; --pastel-c: #fff1de; --pastel-ink: #1d3a40; --pastel-muted: #63818a; --pastel-accent: #20a784; --pastel-panel: rgba(255,255,255,.72); --pastel-line: rgba(55,123,117,.15); }
     :root[data-theme="lilac"] { --pastel-a: #f8eaff; --pastel-b: #e8efff; --pastel-c: #fff5df; --pastel-ink: #342855; --pastel-muted: #7a7093; --pastel-accent: #8b62d9; --pastel-panel: rgba(255,255,255,.70); --pastel-line: rgba(99,75,158,.14); }
     html, body { background: var(--pastel-a); }
@@ -1100,46 +1100,35 @@
     .hist-actions .icon-btn { background: rgba(255,255,255,.54); color: var(--pastel-ink); }
     .fav-header { background: linear-gradient(135deg, rgba(255,77,106,.1), rgba(255,89,108,.02)); border-color: rgba(255,77,106,.18); }
     .fav-header .page-header-icon { background: rgba(255,77,106,.12); color: #e85d75; }
-    .player { background: rgba(255,255,255,.72); border-top-color: rgba(255,255,255,.82); box-shadow: 0 -10px 31px rgba(80,105,148,.10); }.now-title { color: var(--pastel-ink); }.now-sub, .seek { color: var(--pastel-muted); }.seek input { accent-color: var(--pastel-accent); }.play-btn { background: linear-gradient(135deg, var(--pastel-accent), #ff8878); color: #fff; box-shadow: 0 7px 16px rgba(243,92,120,.24); }.mode-popover { background: rgba(255,255,255,.93); border-color: rgba(255,255,255,.95); }.tool-row label, .tool-select, .tool-action, .mode-option { color: var(--pastel-ink); }.tool-select, .tool-action { background: #f5f7fb; }
+    .player { background: rgba(255,255,255,.72); border-top-color: rgba(255,255,255,.82); box-shadow: 0 -10px 31px rgba(80,105,148,.10); }.now-title { color: var(--pastel-ink); }.now-sub, .seek { color: var(--pastel-muted); }.seek input { accent-color: var(--pastel-accent); }.play-btn { background: linear-gradient(135deg, var(--pastel-accent), #f7b1c8); color: #fff; box-shadow: 0 7px 16px rgba(239,122,165,.24); }.mode-popover { background: rgba(255,255,255,.93); border-color: rgba(255,255,255,.95); }.tool-row label, .tool-select, .tool-action, .mode-option { color: var(--pastel-ink); }.tool-select, .tool-action { background: #f5f7fb; }
     @media (max-width: 620px) { body { padding-bottom: 116px; } .app { padding: 14px 11px 24px; } .top-actions { gap: 5px; } .search { height: 38px; } .search::before { font-size: 16px; padding-left: 8px; }.search input { font-size: 13px; }.install-btn { min-width: 36px; padding: 0 6px; font-size: 0; }.install-btn::before { content: '⇩'; font-size: 16px; }home-hero { min-height: 180px; padding: 22px 18px; border-radius: 14px; }.panel { border-radius: 13px; }.panel-head { padding: 12px 14px; }.player { bottom: 58px; border-radius: 14px 14px 0 0; } .player-inner { padding: 0 6px; } .controls .icon-btn { width: 27px; height: 27px; } .play-btn { width: 36px; height: 36px; } }
 
     /* ===== 优化包：更好看 + 更实用 ===== */
-    :root { --xy-accent:#f35c78; }
+    :root { --xy-accent:#ef7aa5; }
     html { scroll-behavior:smooth; }
     body { background:linear-gradient(160deg,#fdf3f5 0%,#f3f6fd 45%,#eef7f2 100%) fixed; }
-    .brand span { background:linear-gradient(90deg,var(--xy-accent),#ff8878,#ffb35c); -webkit-background-clip:text; background-clip:text; color:transparent; font-weight:800; letter-spacing:.5px; }
+    .brand span { background:linear-gradient(90deg,var(--xy-accent),#f7b1c8,#ffb35c); -webkit-background-clip:text; background-clip:text; color:transparent; font-weight:800; letter-spacing:.5px; }
     .panel { border-radius:18px; box-shadow:0 14px 40px rgba(90,110,160,.10); }
     .subtab { transition:all .25s ease; }
-    .subtab.active { background:linear-gradient(135deg,var(--xy-accent),#ff8878); color:#fff; box-shadow:0 8px 20px rgba(243,92,120,.28); }
+    .subtab.active { background:linear-gradient(135deg,var(--xy-accent),#f7b1c8); color:#fff; box-shadow:0 8px 20px rgba(239,122,165,.28); }
     .search { box-shadow:0 8px 24px rgba(90,110,160,.10); border-radius:999px; }
-    .search .btn { background:linear-gradient(135deg,var(--xy-accent),#ff8878); border-radius:999px; color:#fff; }.panel, .subtab { will-change:transform; }
+    .search .btn { background:linear-gradient(135deg,var(--xy-accent),#f7b1c8); border-radius:999px; color:#fff; }.panel, .subtab { will-change:transform; }
     .play-btn { transition:transform .2s ease; }
     .play-btn:active { transform:scale(.92); }
-    .xy-fab { position:fixed; right:16px; bottom:150px; z-index:60; width:48px; height:48px; border-radius:50%; border:none; cursor:pointer; color:#fff; font-size:20px; background:linear-gradient(135deg,var(--xy-accent),#ff8878); box-shadow:0 12px 28px rgba(243,92,120,.38); transition:transform .2s; }
-    .xy-fab:active { transform:scale(.92); }
-    .xy-tools { position:fixed; right:16px; bottom:208px; z-index:60; width:238px; background:rgba(255,255,255,.94); backdrop-filter:blur(18px); border:1px solid rgba(255,255,255,.9); border-radius:18px; box-shadow:0 20px 50px rgba(70,90,140,.22); padding:14px; display:none; }
-    .xy-tools.show { display:block; animation:xyPop .25s ease; }
-    @keyframes xyPop { from{opacity:0; transform:translateY(8px) scale(.97)} to{opacity:1; transform:none} }
-    .xy-tools h3 { margin:2px 0 10px; font-size:14px; color:#333d55; }
-    .xy-row { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:9px 0; font-size:13px; color:#55627d; }
-    .xy-seg { display:flex; gap:4px; }
-    .xy-seg button { border:1px solid rgba(120,140,190,.25); background:#f5f7fb; color:#55627d; border-radius:999px; padding:4px 9px; font-size:12px; cursor:pointer; }
-    .xy-seg button.on { background:var(--xy-accent); color:#fff; border-color:transparent; }
-    .xy-dot { width:22px; height:22px; border-radius:50%; border:2px solid #fff; box-shadow:0 2px 8px rgba(0,0,0,.18); cursor:pointer; padding:0; }
     .xy-top { position:fixed; right:16px; bottom:96px; z-index:60; width:42px; height:42px; border-radius:50%; border:none; cursor:pointer; background:rgba(255,255,255,.92); color:#55627d; box-shadow:0 10px 24px rgba(70,90,140,.18); display:none; font-size:17px; }
     .xy-top.show { display:block; }
     .toast { border-radius:999px; box-shadow:0 14px 34px rgba(60,70,110,.25); }
-    @media (max-width:620px){ .xy-fab{bottom:178px} .xy-tools{bottom:236px} .xy-top{bottom:124px} }
+    @media (max-width:620px){ .xy-top{bottom:124px} }
         .xy-vip{display:inline-block;vertical-align:2px;font-size:10px;font-weight:700;color:#8a5a00;background:linear-gradient(120deg,#ffe9a8,#ffc94d);border-radius:4px;padding:1px 5px;margin-left:4px}
       .lyric-trans{font-size:.62em;opacity:.65;margin-top:2px;font-weight:400}
           .song{transition:background .2s,transform .2s}
       .song:hover{background:rgba(255,255,255,.75)}
-      .song.playing{background:linear-gradient(90deg,rgba(243,92,120,.10),rgba(240,140,46,.08))}
+      .song.playing{background:linear-gradient(90deg,rgba(239,122,165,.10),rgba(240,140,46,.08))}
       .panel{backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
       .lyric-line.active{text-shadow:0 0 18px rgba(255,255,255,.55)}
 
     /* ===== 网易云式布局（自绘样式，不用其商标/图标素材） ===== */
-    :root{--accent:#ec4141;--bg:#f5f5f5;--card:#fff;--text:#1a1a1a;--muted:#7a7a7a;--line:rgba(0,0,0,.06);--nav-h:58px}
+    :root{--accent:#ef7aa5;--bg:#f5f5f5;--card:#fff;--text:#1a1a1a;--muted:#7a7a7a;--line:rgba(0,0,0,.06);--nav-h:58px}
     @media (prefers-color-scheme:dark){:root{--bg:#141414;--card:#1e1e1e;--text:#eee;--muted:#999;--line:rgba(255,255,255,.08)}}
     body{padding-bottom:calc(var(--nav-h) + 118px + env(safe-area-inset-bottom))}
     .app{width:min(760px,100%);padding:10px 14px 20px}
@@ -1157,7 +1146,7 @@
     .panel{border:0;border-radius:14px;box-shadow:none}
     .song{grid-template-columns:30px 46px minmax(0,1fr) auto;min-height:60px}
     .song .cover{width:46px;height:46px;border-radius:8px}
-    .song.playing{background:rgba(236,65,65,.06)}
+    .song.playing{background:rgba(239,122,165,.08)}
     .song.playing .song-name{color:var(--accent)}
     .icon-btn{border:0;background:transparent}
     .icon-btn.liked{color:var(--accent)}
@@ -1182,7 +1171,7 @@
     .banner-card b{position:absolute;left:12px;bottom:10px;right:12px;color:#fff;font-size:15px;text-shadow:0 1px 8px rgba(0,0,0,.6);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .shortcut-row{display:flex;justify-content:space-around;padding:14px 4px 4px}
     .shortcut{border:0;background:none;color:var(--text);font-size:12px;display:flex;flex-direction:column;align-items:center;gap:6px}
-    .shortcut i{width:46px;height:46px;border-radius:50%;background:rgba(236,65,65,.1);color:var(--accent);display:flex;align-items:center;justify-content:center;font-style:normal}
+    .shortcut i{width:46px;height:46px;border-radius:50%;background:rgba(239,122,165,.12);color:var(--accent);display:flex;align-items:center;justify-content:center;font-style:normal}
     .shortcut svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
     .hscroll{display:flex;gap:12px;overflow-x:auto;padding:2px 2px 8px;scrollbar-width:none}
     .pl-card{flex:0 0 118px;border:0;background:none;padding:0;text-align:left;color:var(--text)}
@@ -1229,26 +1218,16 @@
     .lyric-hint{text-align:center;color:rgba(255,255,255,.55);font-size:12px;padding:6px}
     .lyric-controls .mode-label{font-size:12px;width:auto;padding:0 10px;border-radius:999px}
   
-    /* ===== 层级系统 v2026.12.27.4：底栏/迷你播放器 40 < 模式菜单 45 < 歌词全屏 70 < 工具 85/90 < toast 120 ===== */
+    /* ===== 层级系统：底栏/迷你播放器 40 < 模式菜单 45 < 歌词全屏 70 < toast 120 ===== */
     .player{z-index:40}
     .bottom-nav{z-index:40}
     .mode-popover{z-index:45;bottom:calc(var(--nav-h) + 108px + env(safe-area-inset-bottom))}
     .lyric-overlay{z-index:70}
     .toast{z-index:120}
     body.lyric-open .bottom-nav,body.lyric-open .player,body.lyric-open .mode-popover,body.lyric-open .xy-top{display:none!important}
-    .xy-fab{z-index:85;width:auto;height:44px;padding:0 16px;border-radius:999px;font-size:14px;font-weight:700;bottom:calc(var(--nav-h) + 122px + env(safe-area-inset-bottom))}
-    .xy-tools{z-index:90;bottom:calc(var(--nav-h) + 176px + env(safe-area-inset-bottom));width:min(300px,calc(100vw - 24px));max-height:62dvh;overflow-y:auto}
     .xy-top{z-index:45;bottom:calc(var(--nav-h) + 122px + env(safe-area-inset-bottom));left:16px;right:auto}
-    body.lyric-open .xy-fab{top:max(14px,env(safe-area-inset-top));bottom:auto;right:14px;background:rgba(20,20,24,.55);backdrop-filter:blur(10px);box-shadow:none;border:1px solid rgba(255,255,255,.25)}
-    body.lyric-open .xy-tools{top:calc(max(14px,env(safe-area-inset-top)) + 54px);bottom:auto;right:14px}
-    .xy-tools input[type=range]{flex:1;accent-color:var(--accent)}
-    .xy-switch{position:relative;width:42px;height:24px;border:0;border-radius:999px;background:#cfd4dd;flex-shrink:0;cursor:pointer;padding:0}
-    .xy-switch::after{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.18s}
-    .xy-switch.on{background:var(--accent)}
-    .xy-switch.on::after{transform:translateX(18px)}
-    body.no-trans .lyric-trans{display:none}
     .lyric-controls{flex-wrap:wrap;row-gap:6px}
-    @media (max-width:620px){.xy-fab{bottom:calc(var(--nav-h) + 122px + env(safe-area-inset-bottom))}.xy-tools{bottom:calc(var(--nav-h) + 176px + env(safe-area-inset-bottom))}.xy-top{bottom:calc(var(--nav-h) + 122px + env(safe-area-inset-bottom))}}
+    @media (max-width:620px){.xy-top{bottom:calc(var(--nav-h) + 122px + env(safe-area-inset-bottom))}}
     /* ===== 删除功能 v2026.12.27.5 ===== */
     .song-actions .del-one{width:40px;height:40px;color:var(--muted)}
     .song-actions .del-one:active{color:var(--accent)}
@@ -1259,6 +1238,11 @@
     .pl-del{position:absolute;top:4px;right:4px;width:28px;height:28px;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:16px;line-height:1;z-index:2}
     .row-del{margin-left:auto;flex-shrink:0;border:0;background:none;color:var(--muted);font-size:13px;padding:10px 4px 10px 14px}
     .row-del:active{color:var(--accent)}
+    /* ===== 主题固定樱花粉 v2026.12.27.5 ===== */
+    :root{--accent:#ef7aa5;--accent-2:#f7b1c8;--xy-accent:#ef7aa5;--pastel-accent:#ef7aa5;--soda-accent:#ef7aa5;--aurora:#ef7aa5}
+    .brand span{background:linear-gradient(90deg,#ef7aa5,#f7b1c8);-webkit-background-clip:text;background-clip:text;color:transparent}
+    .song.playing{background:rgba(239,122,165,.08)}
+    .seek input,.tool-row input{accent-color:#ef7aa5}
   </style>
 </head>
 <body>
@@ -2558,79 +2542,15 @@
       setView('recommend');
       if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () {});
 
-      // ===== 优化包：工具箱（定时关闭/倍速/歌词字号/主题色/分享）、回到顶部、快捷键 =====
+      // ===== 回到顶部、快捷键（旧工具设置清掉恢复默认） =====
       (function () {
-        var fab=document.createElement('button'); fab.className='xy-fab'; fab.id='xyFab'; fab.textContent='✦ 实用工具'; fab.title='实用工具';
-        var tools=document.createElement('div'); tools.className='xy-tools';
-        tools.innerHTML='<h3>实用工具</h3>'
-          +'<div class="xy-row"><span>定时关闭</span><span class="xy-seg" id="xySleep"><button data-m="0" class="on">关</button><button data-m="15">15分</button><button data-m="30">30分</button><button data-m="60">60分</button></span></div>'
-          +'<div class="xy-row"><span>播放倍速</span><span class="xy-seg" id="xySpeed"><button data-s="0.75">0.75</button><button data-s="1" class="on">1.0</button><button data-s="1.25">1.25</button><button data-s="1.5">1.5</button></span></div>'
-          +'<div class="xy-row"><span>歌词字号</span><span class="xy-seg" id="xyFont"><button data-f="-2">A-</button><button data-f="2">A+</button></span></div>'
-          +'<div class="xy-row"><span>主题色</span><span class="xy-seg" id="xyTheme"></span></div>'
-          +'<div class="xy-row"><span>音量</span><input type="range" id="xyVol" min="0" max="100" value="100"></div>'
-          +'<div class="xy-row"><span>歌词翻译</span><button class="xy-switch on" id="xyTrans" type="button" aria-label="歌词翻译开关"></button></div>'
-          +'<div class="xy-row"><span>分享网站</span><span class="xy-seg"><button id="xyShare">复制链接</button></span></div>';
-        document.body.appendChild(fab); document.body.appendChild(tools);
-        fab.onclick=function(){ tools.classList.toggle('show'); };
-        document.addEventListener('click',function(e){ if(!tools.contains(e.target)&&e.target!==fab) tools.classList.remove('show'); });
-
-        var sleepTimer=null;
-        tools.querySelector('#xySleep').addEventListener('click',function(e){
-          var b=e.target.closest('button'); if(!b) return;
-          Array.prototype.forEach.call(this.children,function(x){x.classList.remove('on');}); b.classList.add('on');
-          if(sleepTimer) clearTimeout(sleepTimer);
-          var m=Number(b.dataset.m);
-          if(m>0){ var endAt=Date.now()+m*60000; sleepTimer=setTimeout(function(){ markUserPause(); audio.pause(); toast('定时关闭：已停止播放'); b.textContent=m+'分'; },m*60000); toast(m+' 分钟后自动停止播放'); var tick=function(){ var left=Math.ceil((endAt-Date.now())/60000); if(left>0&&b.classList.contains('on')){ b.textContent=left+'分'; setTimeout(tick,20000);} }; tick(); }
-          else toast('定时关闭已取消');
-        });
-        var savedSpeed=1; try{savedSpeed=Number(localStorage.getItem('xy-speed')||1)||1;}catch(e){}
-        function applySpeed(){ audio.playbackRate=savedSpeed;
-          Array.prototype.forEach.call(tools.querySelector('#xySpeed').children,function(x){x.classList.toggle('on',Number(x.dataset.s)===savedSpeed);}); }
-        applySpeed(); audio.addEventListener('loadedmetadata',applySpeed);
-        tools.querySelector('#xySpeed').addEventListener('click',function(e){
-          var b=e.target.closest('button'); if(!b) return;
-          savedSpeed=Number(b.dataset.s); try{localStorage.setItem('xy-speed',String(savedSpeed));}catch(err){}
-          applySpeed(); toast('播放倍速 '+b.dataset.s+'x');
-        });
-        var fontSize=0; try{fontSize=Number(localStorage.getItem('xy-lyric-font')||0);}catch(e){}
-        function applyFont(){ var lb=$('lyricBody'); if(lb) lb.style.fontSize=fontSize?('calc(1em + '+fontSize+'px)'):''; }
-        applyFont();
-        tools.querySelector('#xyFont').addEventListener('click',function(e){
-          var b=e.target.closest('button'); if(!b) return;
-          fontSize=Math.max(-6,Math.min(10,fontSize+Number(b.dataset.f)));
-          try{localStorage.setItem('xy-lyric-font',String(fontSize));}catch(err){}
-          applyFont(); toast('歌词字号已调整');
-        });
-        var themes=['#f35c78','#7c6cf0','#2ea6a0','#f08c2e','#3d8bfd'];
-        var themeBox=tools.querySelector('#xyTheme');
-        themes.forEach(function(c){
-          var d=document.createElement('button'); d.className='xy-dot'; d.style.background=c; d.title='主题色';
-          d.onclick=function(){ document.documentElement.style.setProperty('--xy-accent',c); document.documentElement.style.setProperty('--accent',c);
-            try{localStorage.setItem('xy-accent',c);}catch(e){} toast('主题色已更换'); };
-          themeBox.appendChild(d);
-        });
-        try{var saved=localStorage.getItem('xy-accent'); if(saved){document.documentElement.style.setProperty('--xy-accent',saved);document.documentElement.style.setProperty('--accent',saved);}}catch(e){}
-        var volEl=tools.querySelector('#xyVol'); var savedVol=100;
-        try{var sv=localStorage.getItem('xy-volume'); if(sv!==null) savedVol=Math.max(0,Math.min(100,Number(sv)));}catch(e){}
-        volEl.value=savedVol; audio.volume=savedVol/100; state.volume=savedVol/100;
-        volEl.addEventListener('input',function(){ audio.volume=volEl.value/100; state.volume=volEl.value/100;
-          try{localStorage.setItem('xy-volume',String(volEl.value));}catch(err){} });
-        var transBtn=tools.querySelector('#xyTrans'); var showTrans=true;
-        try{showTrans=localStorage.getItem('xy-trans')!=='0';}catch(e){}
-        function applyTrans(){ transBtn.classList.toggle('on',showTrans); document.body.classList.toggle('no-trans',!showTrans); }
-        applyTrans();
-        transBtn.onclick=function(){ showTrans=!showTrans; try{localStorage.setItem('xy-trans',showTrans?'1':'0');}catch(err){} applyTrans(); toast(showTrans?'歌词翻译已显示':'歌词翻译已隐藏'); };
-        tools.querySelector('#xyShare').onclick=function(){
-          var link=location.origin+location.pathname;
-          if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(function(){toast('链接已复制，发给朋友吧');});
-          else toast(link);
-        };
-
+        try { ['xy-speed','xy-volume','xy-accent','xy-trans','xy-lyric-font'].forEach(function(k){ localStorage.removeItem(k); }); } catch (e) {}
+        audio.playbackRate = 1; audio.volume = 1; state.volume = 1;
+        document.body.classList.remove('no-trans');
         var topBtn=document.createElement('button'); topBtn.className='xy-top'; topBtn.textContent='↑'; topBtn.title='回到顶部';
         document.body.appendChild(topBtn);
         window.addEventListener('scroll',function(){ topBtn.classList.toggle('show',window.scrollY>500); },{passive:true});
         topBtn.onclick=function(){ window.scrollTo({top:0,behavior:'smooth'}); };
-
         document.addEventListener('keydown',function(e){
           if(/INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
           if(e.code==='Space'){ e.preventDefault(); $('playBtn').click(); }
@@ -2841,8 +2761,7 @@
           +'<button class="my-cell" data-my="playlists" type="button"><b>'+mine.length+'</b>我的歌单</button>'
           +'</div>'
           +'<div class="detail-actions"><button class="btn-red" id="myNewPl" type="button">新建歌单</button>'
-          +'<button class="btn-grey" id="myAddCur" type="button">把当前歌曲加入歌单</button>'
-          +'<button class="btn-grey" id="myTools" type="button">✦ 实用工具</button></div>';
+          +'<button class="btn-grey" id="myAddCur" type="button">把当前歌曲加入歌单</button></div>';
         if(mine.length){
           html+='<div class="disc-sec-head"><h2>我的歌单</h2></div>'+mine.map(function(pl,i){
             return '<div class="hot-row" data-mypl="'+i+'"><img src="'+picUrl(pl.pic,100)+'" alt="" style="width:46px;height:46px;border-radius:8px;object-fit:cover"><span>'+escapeHtml(pl.name)+'</span><small>'+(pl.online?'收藏的歌单':((pl.songs||[]).length+' 首'))+'</small><button class="row-del" data-delpl="'+pl.id+'" type="button">删除</button></div>';
@@ -2873,7 +2792,6 @@
         Array.prototype.forEach.call($('workspacePanel').querySelectorAll('[data-delpl]'),function(el){
           el.addEventListener('click',function(e){ e.stopPropagation(); deleteMyPlaylist(el.dataset.delpl,function(){ renderMine(); }); });
         });
-        var mt=$('myTools'); if(mt) mt.addEventListener('click',function(){ var f=$('xyFab'); if(f) f.click(); });
         var np=$('myNewPl');
         if(np) np.addEventListener('click',function(){
           var name=prompt('歌单名字'); if(!name) return;
