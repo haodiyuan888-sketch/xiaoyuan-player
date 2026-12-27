@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.27.14">
+  <meta name="xy-version" content="2026.12.27.15">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#090909">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1316,6 +1316,17 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
     .lyric-center{touch-action:pan-y;min-height:0}
     .lyric-scroll-wrap{overflow:hidden}
     .lyric-scroll-wrap .lyric-body{min-height:0;height:100%;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+
+    /* ===== v2026.12.27.15 陶瓷花壁纸：低透明度固定底图+柔和遮罩，不挡文字；歌词页保持专辑封面背景 ===== */
+    body::before{content:'';position:fixed;inset:0;z-index:-2;background:url('/wallpaper.jpg') center 38%/cover no-repeat;opacity:.22;pointer-events:none}
+    body::after{content:'';position:fixed;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(255,240,245,.66) 0%,rgba(253,246,248,.78) 42%,rgba(253,246,248,.88) 100%);pointer-events:none}
+    :root{--card:rgba(255,255,255,.80)}
+    .panel,.shortcut,.mini-song{backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+    @media (prefers-color-scheme:dark){
+      body::before{opacity:.16}
+      body::after{background:linear-gradient(180deg,rgba(42,24,34,.72) 0%,rgba(23,17,20,.84) 46%,rgba(23,17,20,.92) 100%)}
+      :root{--card:rgba(36,26,32,.80)}
+    }
 </style>
 </head>
 <body>

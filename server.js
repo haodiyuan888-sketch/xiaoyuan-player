@@ -76,7 +76,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2026.12.27.14';
+const APP_VERSION = '2026.12.27.15';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -1668,6 +1668,16 @@ http
       if (await handleApi(req, res, pathname, parsed.searchParams)) return;
     } catch (error) {
       if (!res.headersSent) writeJson(res, 500, { error: error.message || '服务器错误' });
+      return;
+    }
+
+    if (pathname === '/wallpaper.jpg') {
+      // 陶瓷花壁纸：base64 文本随仓库推送（snapshot 只推文本），服务端解码后长缓存
+      try {
+        if (!global.__wallpaperBuf) global.__wallpaperBuf = Buffer.from(fs.readFileSync(path.join(ROOT, 'wallpaper.b64.txt'), 'utf8'), 'base64');
+        res.writeHead(200, { ...CORS, 'Content-Type': 'image/jpeg', 'Content-Length': global.__wallpaperBuf.length, 'Cache-Control': 'public, max-age=604800, immutable' });
+        res.end(global.__wallpaperBuf);
+      } catch { writeJson(res, 404, { error: '壁纸不存在' }); }
       return;
     }
     const staticMap = {
