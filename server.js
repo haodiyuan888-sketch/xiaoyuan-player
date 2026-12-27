@@ -76,7 +76,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2026.12.27.8';
+const APP_VERSION = '2026.12.27.9';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -110,7 +110,7 @@ function serveFile(req, res, filePath, contentType) {
         'Content-Range': 'bytes ' + start + '-' + end + '/' + fileSize,
         'Content-Length': chunkSize,
         'Accept-Ranges': 'bytes',
-        'Cache-Control': contentType.includes('html') ? 'no-cache' : (contentType.includes('video') ? 'public, max-age=604800, immutable' : 'public, max-age=3600'),
+        'Cache-Control': (contentType.includes('html') || filePath.endsWith('sw.js')) ? 'no-store' : (contentType.includes('video') ? 'public, max-age=604800, immutable' : 'public, max-age=3600'),
       });
       fs.createReadStream(filePath, { start: start, end: end }).pipe(res);
     } else if (/(html|javascript|json|svg)/.test(contentType) && /gzip/.test(req.headers['accept-encoding'] || '')) {
@@ -123,7 +123,7 @@ function serveFile(req, res, filePath, contentType) {
         'Content-Type': contentType,
         'Content-Encoding': 'gzip',
         'Content-Length': gz.length,
-        'Cache-Control': contentType.includes('html') ? 'no-cache' : 'public, max-age=3600',
+        'Cache-Control': (contentType.includes('html') || filePath.endsWith('sw.js')) ? 'no-store' : 'public, max-age=3600',
       });
       res.end(gz);
     } else {
@@ -132,7 +132,7 @@ function serveFile(req, res, filePath, contentType) {
         'Content-Type': contentType,
         'Content-Length': fileSize,
         'Accept-Ranges': 'bytes',
-        'Cache-Control': contentType.includes('html') ? 'no-cache' : (contentType.includes('video') ? 'public, max-age=604800, immutable' : 'public, max-age=3600'),
+        'Cache-Control': (contentType.includes('html') || filePath.endsWith('sw.js')) ? 'no-store' : (contentType.includes('video') ? 'public, max-age=604800, immutable' : 'public, max-age=3600'),
       });
       fs.createReadStream(filePath).pipe(res);
     }
@@ -972,17 +972,23 @@ function extractLyric(data) {
 async function gdLyric(songId) {
   const cached = lyricCache.get(songId);
   if (cached && cached.text && Date.now() - cached.time < 600000) return cached.text;
-  const attempts = [
-    getJson(`https://music.163.com/api/song/lyric?id=${encodeURIComponent(songId)}&lv=1&kv=1&tv=1`,
-      { headers: neAuthHeaders(), timeout: 8000 }).then((data) => ({
-        lyric: extractLyric(data),
-        tlyric: (data && data.tlyric && data.tlyric.lyric) || '',
-      })).catch(() => ({ lyric: '', tlyric: '' })),
+  // lv=1 对部分新歌返回空歌词（实测 3472139655 等），lv=-1 能拿到，必须以 -1 为主
+  const neLyric = (lv) => neFetch(`https://music.163.com/api/song/lyric?id=${encodeURIComponent(songId)}&lv=${lv}&kv=${lv}&tv=${lv}`,
+    { headers: neAuthHeaders() }).then((r) => r.json()).then((data) => ({
+      lyric: extractLyric(data),
+      tlyric: (data && data.tlyric && data.tlyric.lyric) || '',
+    })).catch(() => ({ lyric: '', tlyric: '' }));
+  let results = await Promise.all([
+    neLyric(-1),
+    neLyric(1),
     getJson(`${GD_BASE}?types=lyric&source=netease&id=${encodeURIComponent(songId)}`,
       { timeout: 5000 }).then((data) => ({ lyric: extractLyric(data), tlyric: '' })).catch(() => ({ lyric: '', tlyric: '' })),
-  ];
-  const results = await Promise.all(attempts);
-  const text = results.find((r) => r.lyric) || { lyric: '', tlyric: '' };
+  ]);
+  let text = results.filter((r) => r.lyric).sort((a, b) => (b.tlyric ? 1 : 0) - (a.tlyric ? 1 : 0) || b.lyric.length - a.lyric.length)[0];
+  if (!text) { // 全空再重试一轮网易云，防接口抖动
+    text = await neLyric(-1);
+    if (!text.lyric) text = { lyric: '', tlyric: '' };
+  }
   if (text.lyric) {
     if (lyricCache.size > 300) { const first = lyricCache.keys().next().value; lyricCache.delete(first); }
     lyricCache.set(songId, { time: Date.now(), text });
