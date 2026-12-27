@@ -76,7 +76,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2026.12.27.10';
+const APP_VERSION = '2026.12.27.11';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -1164,6 +1164,22 @@ function mapPlaylistCard(item) {
     updateFrequency: item.updateFrequency || '',
   };
 }
+// 榜单官方封面是文字设计图，小源要图片：改用榜首歌曲专辑封面（并行取、缓存30分钟，失败回退官方封面）
+const topCoverCache = new Map();
+async function toplistFirstCover(id) {
+  const hit = topCoverCache.get(id);
+  if (hit && Date.now() - hit.time < 30 * 60 * 1000) return hit.data;
+  try {
+    const data = await neJson('https://music.163.com/api/v6/playlist/detail?id=' + encodeURIComponent(id) + '&n=1');
+    const track = data && data.playlist && (data.playlist.tracks || [])[0];
+    const pic = fixHttpUrl((track && track.al && track.al.picUrl) || '');
+    if (!pic) return null;
+    const out = { pic, topSong: String((track && track.name) || '') };
+    if (topCoverCache.size > 50) topCoverCache.delete(topCoverCache.keys().next().value);
+    topCoverCache.set(id, { time: Date.now(), data: out });
+    return out;
+  } catch { return null; }
+}
 async function discoverData() {
   return cachedJson('discover', 30 * 60 * 1000, async () => {
     const [playlists, toplists, artists, newsongs, daily] = await Promise.all([
@@ -1173,9 +1189,15 @@ async function discoverData() {
       neJson('https://music.163.com/api/personalized/newsong?limit=18').catch(() => ({})),
       neteaseDailySongs().catch(() => []),
     ]);
+    const chartCards = ((toplists && toplists.list) || []).slice(0, 12).map(mapPlaylistCard).filter((x) => x.id && x.name);
+    await Promise.all(chartCards.map(async (card) => {
+      card.chart = true;
+      const first = await toplistFirstCover(card.id);
+      if (first && first.pic) { card.pic = first.pic; card.topSong = first.topSong; }
+    }));
     return {
       playlists: ((playlists && playlists.result) || []).map(mapPlaylistCard).filter((x) => x.id && x.name),
-      toplists: ((toplists && toplists.list) || []).slice(0, 12).map(mapPlaylistCard).filter((x) => x.id && x.name),
+      toplists: chartCards,
       artists: ((artists && artists.artists) || []).map((a) => ({
         id: String(a.id), name: String(a.name || ''),
         pic: fixHttpUrl(a.img1v1Url || a.picUrl || ''),

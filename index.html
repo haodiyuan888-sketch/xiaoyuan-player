@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.27.10">
+  <meta name="xy-version" content="2026.12.27.11">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#090909">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1174,6 +1174,7 @@
     .pl-card .pl-pic{display:block;position:relative;width:100%;border-radius:12px;overflow:hidden;aspect-ratio:1;background:linear-gradient(135deg,#f7b1c8,#ef7aa5)}
     .pl-card img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
     .pl-card .pl-plays{position:absolute;top:6px;right:8px;color:#fff;font-size:11px;text-shadow:0 1px 4px rgba(0,0,0,.7)}
+    .pl-card .pl-chart-badge{position:absolute;left:6px;bottom:6px;color:#fff;background:rgba(239,122,165,.92);font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;text-shadow:0 1px 2px rgba(0,0,0,.25)}
     .pl-card p{margin:7px 0 0;font-size:13px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
     .artist-card{flex:0 0 84px;border:0;background:none;padding:0;text-align:center;color:var(--text)}
     .artist-card img{width:72px;height:72px;border-radius:50%;object-fit:cover;background:#e5e5e5}
@@ -2707,7 +2708,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
       // ===== 网易云式页面：发现 / 歌单 / 我的 / 搜索 / 详情 =====
       function fmtCount(n){ n=Number(n||0); if(n>=1e8) return (n/1e8).toFixed(1)+'亿'; if(n>=1e4) return (n/1e4).toFixed(1)+'万'; return String(n); }
       function picUrl(pic,size){ return proxyImg(pic,size); }
-      function plCard(pl){ return '<button class="pl-card" data-pl-id="'+pl.id+'" type="button"><span class="pl-pic"><img class="cover" src="'+picUrl(pl.pic,240)+'" alt="" decoding="async" referrerpolicy="no-referrer">'+(pl.playCount?'<span class="pl-plays">▶ '+fmtCount(pl.playCount)+'</span>':'')+'</span><p>'+escapeHtml(pl.name)+'</p></button>'; }
+      function plCard(pl){ return '<button class="pl-card" data-pl-id="'+pl.id+'" type="button"><span class="pl-pic"><img class="cover" src="'+picUrl(pl.pic,240)+'" alt="" decoding="async" referrerpolicy="no-referrer">'+(pl.playCount?'<span class="pl-plays">▶ '+fmtCount(pl.playCount)+'</span>':'')+(pl.chart?'<span class="pl-chart-badge">'+escapeHtml(pl.name)+'</span>':'')+'</span><p>'+escapeHtml(pl.name)+'</p></button>'; }
       function miniSong(song,idx,listName){ return '<button class="mini-song" data-mini="'+listName+'" data-idx="'+idx+'" data-id="'+song.id+'" type="button"><img src="'+imageUrl(song,100)+'" alt="" loading="lazy"><span><b>'+escapeHtml(song.name||'')+'</b><small>'+escapeHtml(song.artist||'')+'</small></span></button>'; }
       var discoverDataCache=null;
       function renderDiscover(){
