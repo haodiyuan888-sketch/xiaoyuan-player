@@ -76,7 +76,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2026.12.27.2';
+const APP_VERSION = '2026.12.27.3';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -707,6 +707,8 @@ function mapNeteaseSong(item) {
     pop: Number(item.pop || item.playCount || 0),
     duration: Math.round(Number(item.dt || item.duration || 0) / 1000),
     vip: Number(item.fee) === 1,
+    artistId: ar[0] ? String(ar[0].id || '') : '',
+    albumId: al.id ? String(al.id) : '',
   };
 }
 async function neteaseDailySongs() {
@@ -1035,6 +1037,9 @@ async function searchNeteaseCS(keyword, offset = 0) {
       pic: fixHttpUrl(al.picUrl || ''),
       pop: Number(item.pop || item.playCount || 0),
       duration: Math.round(Number(item.dt || 0) / 1000),
+      vip: Number(item.fee) === 1,
+      artistId: ar[0] ? String(ar[0].id || '') : '',
+      albumId: al.id ? String(al.id) : '',
     };
   }).filter((s) => s.id && s.name);
 }
@@ -1072,6 +1077,8 @@ async function searchSongs(keyword) {
         pop: Number(item.pop || item.playCount || 0),
         duration: Math.round(Number(item.dt || 0) / 1000),
         vip: Number(item.fee) === 1,
+        artistId: ar[0] ? String(ar[0].id || '') : '',
+        albumId: al.id ? String(al.id) : '',
       };
       if (!song.id || !song.name) continue;
       if (!isMatch(song)) continue;
@@ -1108,8 +1115,118 @@ async function playlistSongs(pid) {
       pic: fixHttpUrl(al.picUrl || ''),
       pop: Number(item.pop || 0),
       duration: Math.round(Number(item.dt || 0) / 1000),
+      vip: Number(item.fee) === 1,
+      artistId: ar[0] ? String(ar[0].id || '') : '',
+      albumId: al.id ? String(al.id) : '',
     };
   }).filter((s) => s.id && s.name);
+}
+
+
+// ========== 发现页/分类搜索/歌手/专辑（网易云公开接口，带缓存防风控） ==========
+
+async function neJson(url, headers) {
+  const resp = await neFetch(url, { headers: { ...(neteaseLoggedIn() ? { Cookie: neteaseAuth.cookie } : {}), ...(headers || {}) } });
+  return resp.json().catch(() => ({}));
+}
+const discoverCache = new Map();
+async function cachedJson(key, ttl, loader) {
+  const hit = discoverCache.get(key);
+  if (hit && Date.now() - hit.time < ttl) return hit.data;
+  const data = await loader();
+  if (discoverCache.size > 100) discoverCache.delete(discoverCache.keys().next().value);
+  discoverCache.set(key, { time: Date.now(), data });
+  return data;
+}
+function mapPlaylistCard(item) {
+  return {
+    id: String(item.id), name: String(item.name || ''),
+    pic: fixHttpUrl(item.picUrl || item.coverImgUrl || ''),
+    playCount: Number(item.playCount || 0),
+    trackCount: Number(item.trackCount || 0),
+    creator: (item.creator && item.creator.nickname) || '',
+    updateFrequency: item.updateFrequency || '',
+  };
+}
+async function discoverData() {
+  return cachedJson('discover', 30 * 60 * 1000, async () => {
+    const [playlists, toplists, artists, newsongs, daily] = await Promise.all([
+      neJson('https://music.163.com/api/personalized/playlist?limit=18').catch(() => ({})),
+      neJson('https://music.163.com/api/toplist').catch(() => ({})),
+      neJson('https://music.163.com/api/artist/top?limit=18&offset=0').catch(() => ({})),
+      neJson('https://music.163.com/api/personalized/newsong?limit=18').catch(() => ({})),
+      neteaseDailySongs().catch(() => []),
+    ]);
+    return {
+      playlists: ((playlists && playlists.result) || []).map(mapPlaylistCard).filter((x) => x.id && x.name),
+      toplists: ((toplists && toplists.list) || []).slice(0, 12).map(mapPlaylistCard).filter((x) => x.id && x.name),
+      artists: ((artists && artists.artists) || []).map((a) => ({
+        id: String(a.id), name: String(a.name || ''),
+        pic: fixHttpUrl(a.img1v1Url || a.picUrl || ''),
+        albumSize: Number(a.albumSize || 0), musicSize: Number(a.musicSize || 0),
+      })).filter((x) => x.id && x.name),
+      newSongs: ((newsongs && newsongs.result) || []).map((r) => r.song ? mapNeteaseSong(r.song) : null).filter(Boolean),
+      daily: daily || [],
+    };
+  });
+}
+async function searchAll(keyword, type) {
+  const typeMap = { song: 1, album: 10, artist: 100, playlist: 1000 };
+  const t = typeMap[type] || 1;
+  return cachedJson('searchall:' + t + ':' + keyword, 5 * 60 * 1000, async () => {
+    const data = await neJson('https://music.163.com/api/cloudsearch/pc?s=' + encodeURIComponent(keyword) + '&type=' + t + '&limit=50&offset=0');
+    const result = (data && data.result) || {};
+    if (t === 1) return { type: 'song', songs: (result.songs || []).map(mapNeteaseSong) };
+    if (t === 10) return { type: 'album', albums: (result.albums || []).map((a) => ({
+      id: String(a.id), name: String(a.name || ''), pic: fixHttpUrl(a.picUrl || ''),
+      artist: (a.artist && a.artist.name) || '', size: Number(a.size || 0),
+      publishTime: Number(a.publishTime || 0),
+    })) };
+    if (t === 100) return { type: 'artist', artists: (result.artists || []).map((a) => ({
+      id: String(a.id), name: String(a.name || ''), pic: fixHttpUrl(a.img1v1Url || a.picUrl || ''),
+      alias: (a.alias || []).join(' / '), albumSize: Number(a.albumSize || 0), musicSize: Number(a.musicSize || 0),
+    })) };
+    return { type: 'playlist', playlists: (result.playlists || []).map(mapPlaylistCard) };
+  });
+}
+async function artistDetail(id) {
+  return cachedJson('artist:' + id, 30 * 60 * 1000, async () => {
+    const data = await neJson('https://music.163.com/api/v1/artist/' + encodeURIComponent(id));
+    const a = (data && data.artist) || {};
+    return {
+      artist: { id: String(a.id || id), name: String(a.name || ''), pic: fixHttpUrl(a.picUrl || a.img1v1Url || ''),
+        briefDesc: String(a.briefDesc || ''), albumSize: Number(a.albumSize || 0), musicSize: Number(a.musicSize || 0) },
+      songs: ((data && data.hotSongs) || []).map(mapNeteaseSong),
+    };
+  });
+}
+async function albumDetail(id) {
+  return cachedJson('album:' + id, 30 * 60 * 1000, async () => {
+    const data = await neJson('https://music.163.com/api/v1/album/' + encodeURIComponent(id));
+    const songs = ((data && data.songs) || []).map(mapNeteaseSong);
+    const al = (data && data.album) || (songs[0] ? { name: songs[0].album, picUrl: songs[0].pic } : {});
+    return {
+      album: { id: String(id), name: String(al.name || (songs[0] && songs[0].album) || ''),
+        pic: fixHttpUrl(al.picUrl || (songs[0] && songs[0].pic) || ''),
+        artist: (al.artist && al.artist.name) || (songs[0] && songs[0].artist) || '',
+        description: String(al.description || ''), publishTime: Number(al.publishTime || 0) },
+      songs,
+    };
+  });
+}
+async function playlistDetail(id) {
+  return cachedJson('pldetail:' + id, 15 * 60 * 1000, async () => {
+    const data = await neJson('https://music.163.com/api/v6/playlist/detail?id=' + encodeURIComponent(id) + '&n=1000');
+    const pl = (data && data.playlist) || {};
+    return {
+      playlist: { id: String(pl.id || id), name: String(pl.name || ''), pic: fixHttpUrl(pl.coverImgUrl || ''),
+        description: String(pl.description || ''), playCount: Number(pl.playCount || 0),
+        trackCount: Number(pl.trackCount || (pl.tracks || []).length),
+        creator: (pl.creator && pl.creator.nickname) || '',
+        creatorAvatar: fixHttpUrl((pl.creator && pl.creator.avatarUrl) || '') },
+      songs: (pl.tracks || []).map(mapNeteaseSong).filter((x) => x.id && x.name),
+    };
+  });
 }
 
 // ========== 流媒体代理 ==========
@@ -1261,6 +1378,51 @@ async function handleApi(req, res, pathname, query) {
     } catch {
       writeJson(res, 200, []);
     }
+    return true;
+  }
+
+
+  // 发现页（推荐歌单/排行榜/热门歌手/新歌/每日推荐）
+  if (pathname === '/api/discover') {
+    try { writeJson(res, 200, await discoverData()); }
+    catch { writeJson(res, 200, { playlists: [], toplists: [], artists: [], newSongs: [], daily: [] }); }
+    return true;
+  }
+  // 分类搜索（歌曲/专辑/歌手/歌单）
+  if (pathname === '/api/search-all') {
+    const keyword = String(query.get('keyword') || '').trim();
+    const type = String(query.get('type') || 'song');
+    if (!keyword) writeJson(res, 400, { error: '请输入搜索关键词' });
+    else {
+      try { writeJson(res, 200, await searchAll(keyword, type)); }
+      catch { writeJson(res, 200, { type, songs: [], albums: [], artists: [], playlists: [] }); }
+    }
+    return true;
+  }
+  if (pathname === '/api/artist') {
+    const id = String(query.get('id') || '').trim();
+    if (!id) writeJson(res, 400, { error: '缺少歌手 ID' });
+    else { try { writeJson(res, 200, await artistDetail(id)); } catch { writeJson(res, 200, { artist: {}, songs: [] }); } }
+    return true;
+  }
+  if (pathname === '/api/album') {
+    const id = String(query.get('id') || '').trim();
+    if (!id) writeJson(res, 400, { error: '缺少专辑 ID' });
+    else { try { writeJson(res, 200, await albumDetail(id)); } catch { writeJson(res, 200, { album: {}, songs: [] }); } }
+    return true;
+  }
+  if (pathname === '/api/playlist-detail') {
+    const id = String(query.get('id') || '').trim();
+    if (!id) writeJson(res, 400, { error: '缺少歌单 ID' });
+    else { try { writeJson(res, 200, await playlistDetail(id)); } catch { writeJson(res, 200, { playlist: {}, songs: [] }); } }
+    return true;
+  }
+  // 热搜榜单歌曲（热搜词接口不可用，用热歌榜真实歌曲）
+  if (pathname === '/api/hot') {
+    try {
+      const songs = (await playlistDetail('3778678')).songs;
+      writeJson(res, 200, songs.slice(0, 20).map((x) => ({ keyword: x.name, artist: x.artist, song: x })));
+    } catch { writeJson(res, 200, []); }
     return true;
   }
 
