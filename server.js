@@ -76,7 +76,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2026.12.27.9';
+const APP_VERSION = '2026.12.27.10';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -229,6 +229,7 @@ function extractUrl(data) {
 }
 
 const lyricCache = new Map();
+const imgCache = new Map();
 
 // ========== 完整版兜底：酷狗/酷我等平台同名歌曲 ==========
 // 网易云直连对 VIP/版权歌曲只给 30 秒试听；GD/LX 不可用时，
@@ -969,24 +970,28 @@ function extractLyric(data) {
   return '';
 }
 
-async function gdLyric(songId) {
+async function gdLyric(songId, force) {
   const cached = lyricCache.get(songId);
-  if (cached && cached.text && Date.now() - cached.time < 600000) return cached.text;
-  // lv=1 对部分新歌返回空歌词（实测 3472139655 等），lv=-1 能拿到，必须以 -1 为主
-  const neLyric = (lv) => neFetch(`https://music.163.com/api/song/lyric?id=${encodeURIComponent(songId)}&lv=${lv}&kv=${lv}&tv=${lv}`,
+  if (!force && cached && cached.text && Date.now() - cached.time < 600000) return cached.text;
+  // lv=1 对部分新歌返回空歌词（实测 3472139655 等），lv=-1 能拿到，必须以 -1 为主；
+  // 再加新版 interface 接口与 os=pc 变体多路兜底，部分歌只在其中一路有歌词。
+  const neLyric = (url) => neFetch(url,
     { headers: neAuthHeaders() }).then((r) => r.json()).then((data) => ({
       lyric: extractLyric(data),
       tlyric: (data && data.tlyric && data.tlyric.lyric) || '',
     })).catch(() => ({ lyric: '', tlyric: '' }));
+  const eid = encodeURIComponent(songId);
   let results = await Promise.all([
-    neLyric(-1),
-    neLyric(1),
+    neLyric(`https://music.163.com/api/song/lyric?id=${eid}&lv=-1&kv=-1&tv=-1`),
+    neLyric(`https://interface.music.163.com/api/song/lyric?os=pc&id=${eid}&lv=-1&kv=-1&tv=-1`),
+    neLyric(`https://music.163.com/api/song/lyric?os=pc&id=${eid}&lv=-1&kv=-1&tv=-1`),
+    neLyric(`https://music.163.com/api/song/lyric?id=${eid}&lv=1&kv=1&tv=1`),
     getJson(`${GD_BASE}?types=lyric&source=netease&id=${encodeURIComponent(songId)}`,
       { timeout: 5000 }).then((data) => ({ lyric: extractLyric(data), tlyric: '' })).catch(() => ({ lyric: '', tlyric: '' })),
   ]);
   let text = results.filter((r) => r.lyric).sort((a, b) => (b.tlyric ? 1 : 0) - (a.tlyric ? 1 : 0) || b.lyric.length - a.lyric.length)[0];
   if (!text) { // 全空再重试一轮网易云，防接口抖动
-    text = await neLyric(-1);
+    text = await neLyric(`https://interface.music.163.com/api/song/lyric?os=pc&id=${eid}&lv=-1&kv=-1&tv=-1`);
     if (!text.lyric) text = { lyric: '', tlyric: '' };
   }
   if (text.lyric) {
@@ -1394,7 +1399,7 @@ async function handleApi(req, res, pathname, query) {
     const id = String(query.get('id') || '').trim();
     if (!id) writeJson(res, 400, { error: '缺少歌曲 ID' });
     else {
-      try { writeJson(res, 200, await gdLyric(id)); }
+      try { writeJson(res, 200, await gdLyric(id, query.get('force') === '1')); }
       catch { writeJson(res, 200, { lyric: '', tlyric: '' }); }
     }
     return true;
@@ -1438,17 +1443,37 @@ async function handleApi(req, res, pathname, query) {
     return true;
   }
 
-  // 图片代理
+  // 图片代理：所有卡片图默认走这里（真机直连 126.net 不显示）。
+  // 白名单域名防 SSRF；服务端内存缓存，二次打开秒出；小图 param 已由前端控制。
   if (pathname === '/api/img') {
     const imageUrl = String(query.get('url') || '');
-    if (!imageUrl.startsWith('http')) {
+    let host = '';
+    try { host = new URL(imageUrl).hostname; } catch {}
+    const allowed = /(^|\.)music\.126\.net$/.test(host) || host === 'music.163.com' || /(^|\.)kuwo\.cn$/.test(host) || /(^|\.)kugou\.com$/.test(host);
+    if (!allowed) {
       res.writeHead(400, CORS);
       res.end('bad url');
       return true;
     }
-    streamRemote(req, res, imageUrl, 0, () => {
+    const hit = imgCache.get(imageUrl);
+    if (hit && Date.now() - hit.time < 86400000) {
+      res.writeHead(200, { ...CORS, 'Content-Type': hit.type, 'Content-Length': hit.buf.length, 'Cache-Control': 'public, max-age=604800, immutable' });
+      res.end(hit.buf);
+      return true;
+    }
+    try {
+      const upstream = await fetch(imageUrl, { headers: { 'User-Agent': UA, Referer: 'https://music.163.com/' }, redirect: 'follow' });
+      const ct = upstream.headers.get('content-type') || 'image/jpeg';
+      if (!upstream.ok || !ct.startsWith('image/')) throw new Error('bad image');
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (buf.length > 3 * 1024 * 1024) throw new Error('too big');
+      if (imgCache.size > 300) imgCache.delete(imgCache.keys().next().value);
+      imgCache.set(imageUrl, { time: Date.now(), type: ct, buf });
+      res.writeHead(200, { ...CORS, 'Content-Type': ct, 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=604800, immutable' });
+      res.end(buf);
+    } catch {
       if (!res.headersSent) { res.writeHead(502, CORS); res.end('图片加载失败'); }
-    }, true);
+    }
     return true;
   }
 
