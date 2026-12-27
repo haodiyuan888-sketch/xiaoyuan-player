@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.27.5">
+  <meta name="xy-version" content="2026.12.27.6">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#090909">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -743,7 +743,6 @@
       .search { flex: 1; }
       .install-btn { min-height: 40px; }
       .player-row { grid-template-columns: 40px minmax(0, 1fr) auto; }
-      .player-row > .controls #downloadBtn { display: none; }
       .more-btn { display: inline-flex; }
       .song { padding: 9px 10px; min-height: 68px; }
       .panel { border-radius: 16px; }
@@ -981,7 +980,6 @@
       .controls { gap: 1px; flex-wrap: nowrap; }
       .controls .icon-btn { width: 27px; height: 27px; }
       .controls .icon-btn svg { width: 13px; height: 13px; }
-      .controls #downloadBtn { display: none; }
       .play-btn { width: 36px; height: 36px; flex-shrink: 0; }
       .play-btn svg { width: 16px; height: 16px; }
       .now-title { font-size: 12px; max-width: 100%; }
@@ -1243,6 +1241,9 @@
     .brand span{background:linear-gradient(90deg,#ef7aa5,#f7b1c8);-webkit-background-clip:text;background-clip:text;color:transparent}
     .song.playing{background:rgba(239,122,165,.08)}
     .seek input,.tool-row input{accent-color:#ef7aa5}
+    /* ===== v2026.12.27.6 歌词默认不显示/单击回唱片/下载入口 ===== */
+    .controls #downloadBtn{display:inline-flex}
+    .lyric-hint{cursor:pointer}
   </style>
 </head>
 <body>
@@ -1534,6 +1535,18 @@
         if (btn) showCat(Number(btn.dataset.cat));
       });
 
+      // 按行上绑定的歌曲 id 校验下标：列表被异步数据覆盖时宁可按 id 找，不播错歌
+      function playRow(row) {
+        var idx = Number(row.dataset.index);
+        var id = row.dataset.id;
+        if (id && (!state.songs[idx] || String(state.songs[idx].id) !== String(id))) {
+          var found = -1;
+          for (var i = 0; i < state.songs.length; i++) if (String(state.songs[i].id) === String(id)) { found = i; break; }
+          if (found < 0) { toast('列表已更新，请重新点一次'); return; }
+          idx = found;
+        }
+        playAt(idx);
+      }
       content.addEventListener('click', function (event) {
         var target = event.target;
         // 查找最近的可播放行（支持 .song / .hist-item 等所有带 data-index 的行）
@@ -1553,7 +1566,7 @@
           return;
         }
         if (target.closest('.play-one')) {
-          if (row) playAt(Number(row.dataset.index));
+          if (row) playRow(row);
           return;
         }
         if (target.id === 'clearRecent') {
@@ -1562,7 +1575,7 @@
         }
         // 点击歌曲行任意位置（排除按钮点击）
         if (row && !event.target.closest('button')) {
-          playAt(Number(row.dataset.index));
+          playRow(row);
         }
       });
       content.addEventListener('error', function (event) {
@@ -1589,11 +1602,11 @@
         }
       }
 
-      function toast(message, undoFn) {
+      function toast(message, undoFn, actionLabel) {
         var el = $('toast');
         clearTimeout(el._timer);
         if (undoFn) {
-          el.innerHTML = '<span>' + escapeHtml(message) + '</span><button class="toast-undo" type="button">撤销</button>';
+          el.innerHTML = '<span>' + escapeHtml(message) + '</span><button class="toast-undo" type="button">' + escapeHtml(actionLabel || '撤销') + '</button>';
           el.classList.add('has-undo');
           el.querySelector('.toast-undo').addEventListener('click', function () {
             el.classList.remove('show'); el.classList.remove('has-undo');
@@ -1698,7 +1711,7 @@
         html += state.songs.map(function (song, index) {
           var playing = state.currentSong && songKey(state.currentSong) === songKey(song);
           var cover = imageUrl(song, 80);
-          return '<div class="song' + (playing ? ' playing' : '') + '" data-index="' + index + '">' +
+          return '<div class="song' + (playing ? ' playing' : '') + '" data-index="' + index + '" data-id="' + song.id + '">' +
             '<div class="index">' + (index + 1) + '</div>' +
             '<img class="cover" src="' + cover + '" alt="" loading="lazy" decoding="async">' +
             '<div class="song-main"><div class="song-name">' + escapeHtml(song.name || '未知歌曲') + '' + '</div>' +
@@ -1721,9 +1734,10 @@
       function playAt(index, options) {
         options = options || {};
         // 播放队列与浏览列表分离：点歌时锁定当前列表为队列，之后逛搜索/收藏不影响连播顺序
-        var list = options.fromQueue ? state.queue : state.songs;
-        if (index < 0 || index >= list.length) return;
-        if (!options.fromQueue) state.queue = state.songs.slice();
+        // 点歌必须带上点击所在列表，绝不靠会被异步加载覆盖的 state.songs 猜下标（播错歌根源）
+        var list = options.fromQueue ? state.queue : (options.list || state.songs);
+        if (!list || index < 0 || index >= list.length) return;
+        if (!options.fromQueue) { state.songs = list; state.queue = list.slice(); }
         state.queueIndex = index;
         state.currentIndex = index;
         state.currentSong = list[index];
@@ -2022,6 +2036,10 @@
         }
         $('lyricTitle').textContent = song.name || '歌曲';
         $('lyricArtist').textContent = song.artist || '';
+        // 歌词暂时默认不显示：每次打开播放页只显示唱片，点唱片才看歌词
+        var fsEl = document.querySelector('.lyric-fullscreen');
+        if (fsEl) fsEl.classList.remove('lyric-mode');
+        $('lyricHint').textContent = '点唱片看歌词';
         $('lyricBody').textContent = '加载中...';
         $('lyricLike').classList.toggle('liked', isLiked(song));
         updateLyricPlayBtn();
@@ -2061,6 +2079,9 @@
 
       function hideLyric() {
         $('lyricOverlay').classList.remove('show'); document.body.classList.remove('lyric-open');
+        var fsEl = document.querySelector('.lyric-fullscreen');
+        if (fsEl) fsEl.classList.remove('lyric-mode');
+        $('lyricHint').textContent = '点唱片看歌词';
         audio.removeEventListener('timeupdate', updateLyricHighlight);
         audio.removeEventListener('seeked', updateLyricHighlight);
         document.body.style.overflow = '';
@@ -2089,10 +2110,10 @@
             if (!Array.isArray(cats) || !cats.length || !cats.some(function(c){return c.songs&&c.songs.length;})) throw new Error('加载失败');
             state.categories = cats;
             save('xym_categories', cats);
-                if (state.view === 'recommend') showCat(0);
+                if (state.view === 'recommend' && state.currentPage === 'home' && $('workspacePanel').hidden) showCat(activeCat);
           })
           .catch(function () {
-            if (state.view === 'recommend') {
+            if (state.view === 'recommend' && state.currentPage === 'home' && $('workspacePanel').hidden) {
               var kw = '抖音热歌';
               fetchJsonRetry(API + '/api/search?keyword=' + encodeURIComponent(kw))
                 .then(function (songs) {
@@ -2127,7 +2148,7 @@
           html += state.favorite.map(function (song, index) {
             var playing = state.currentSong && songKey(state.currentSong) === songKey(song);
             var cover = imageUrl(song, 80);
-            return '<div class="song' + (playing ? ' playing' : '') + '" data-index="' + index + '">' +
+            return '<div class="song' + (playing ? ' playing' : '') + '" data-index="' + index + '" data-id="' + song.id + '">' +
               '<div class="index">' + (index + 1) + '</div>' +
               '<img class="cover" src="' + cover + '" alt="" loading="lazy" decoding="async">' +
               '<div class="song-main"><div class="song-name">' + escapeHtml(song.name || '未知歌曲') + '</div>' +
@@ -2166,7 +2187,7 @@
               else if (diff < 86400000) timeLabel = Math.floor(diff / 3600000) + ' 小时前';
               else timeLabel = Math.floor(diff / 86400000) + ' 天前';
             }
-            return '<div class="hist-item' + (playing ? ' playing' : '') + '" data-index="' + index + '">' +
+            return '<div class="hist-item' + (playing ? ' playing' : '') + '" data-index="' + index + '" data-id="' + song.id + '">' +
               '<div class="hist-dot"></div>' +
               '<img src="' + cover + '" alt="" loading="lazy">' +
               '<div><div class="hist-name">' + escapeHtml(song.name || '未知歌曲') + '</div><div class="hist-artist">' + escapeHtml(song.artist || '未知歌手') + (timeLabel ? ' · ' + timeLabel : '') + '</div></div>' +
@@ -2270,16 +2291,18 @@
       });
       $('lyricBtn').addEventListener('click', showLyric);
       $('lyricClose').addEventListener('click', hideLyric);
-      // 点击歌词行跳转播放位置
+      // 单击歌词（空白或歌词行）回到唱片；拖动是滚动歌词，不触发
+      var _lyricTouch = null;
+      $('lyricBody').addEventListener('touchstart', function (e) {
+        var t = e.touches && e.touches[0];
+        _lyricTouch = t ? { x: t.clientX, y: t.clientY, t: Date.now() } : null;
+      }, { passive: true });
       $('lyricBody').addEventListener('click', function (e) {
-        var line = e.target.closest('.lyric-line');
-        if (!line) return;
-        var idx = parseInt(line.getAttribute('data-idx'));
-        if (!isNaN(idx) && state.lyricLines && state.lyricLines[idx] && state.lyricLines[idx].time >= 0) {
-          audio.currentTime = state.lyricLines[idx].time;
-          state._lyricUserScroll = Date.now();
-          updateLyricHighlight(); // 立即同步高亮
-          toast('跳转至 ' + formatTime(state.lyricLines[idx].time));
+        if (_lyricTouch && e.clientX != null && Math.hypot(e.clientX - _lyricTouch.x, e.clientY - _lyricTouch.y) > 12) return;
+        var fs = document.querySelector('.lyric-fullscreen');
+        if (fs && fs.classList.contains('lyric-mode')) {
+          fs.classList.remove('lyric-mode');
+          $('lyricHint').textContent = '点唱片看歌词';
         }
       });
       // 点击播放器标题区域也打开歌词
@@ -2299,28 +2322,35 @@
         $('lyricLike').classList.toggle('liked', liked);
         $('likeBtn').classList.toggle('liked', liked);
       });
-      $('lyricDownload').addEventListener('click', function () {
+      // 下载：同源 /api/download 带 Content-Disposition，用 a[download] 触发，
+      // 不再 location.href 跳转（会被浏览器/微信当成打开音频拦截）。
+      // 微信内置浏览器禁止下载文件：明确提示并给复制链接兜底，不假装成功。
+      function startDownload() {
         var song = state.currentSong;
         if (!song) { toast('请先播放一首歌'); return; }
-        location.href = API + '/api/download?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || 'netease') + '&name=' + encodeURIComponent((song.name || 'song') + ' - ' + (song.artist || '')) + '&duration=' + encodeURIComponent(song.duration || '') + '&t=' + Date.now();
-      });
-
-      $('downloadBtn').addEventListener('click', function () {
-        var song = state.currentSong;
-        if (!song) {
-          toast('请先播放一首歌');
+        var url = API + '/api/download?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || song.source || 'netease') + '&name=' + encodeURIComponent((song.name || 'song') + ' - ' + (song.artist || '')) + '&duration=' + encodeURIComponent(song.duration || '') + '&t=' + Date.now();
+        if (/MicroMessenger/i.test(navigator.userAgent || '')) {
+          toast('微信里不能直接下载，复制链接到浏览器打开即可下载', function () {
+            var full = location.origin + url;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(full).then(function () { toast('下载链接已复制'); }).catch(function () { toast('复制失败，请长按链接'); });
+            } else { toast('复制失败，请在浏览器打开本页再下载'); }
+          }, '复制链接');
           return;
         }
-        // 保存下载记录
         var downloads = load('xym_downloads') || [];
-        downloads.unshift({
-          name: song.name, artist: song.artist, quality: state.quality || 'HQ',
-          status: 'done', time: Date.now()
-        });
-        downloads = downloads.slice(0, 50);
-        save('xym_downloads', downloads);
-        location.href = API + '/api/download?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || song.source || 'netease') + '&name=' + encodeURIComponent((song.name || 'song') + ' - ' + (song.artist || '')) + '&duration=' + encodeURIComponent(song.duration || '') + '&t=' + Date.now();
-      });
+        downloads.unshift({ name: song.name, artist: song.artist, quality: state.quality || 'HQ', status: 'done', time: Date.now() });
+        save('xym_downloads', downloads.slice(0, 50));
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = (song.name || 'song') + ' - ' + (song.artist || '');
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        toast('开始下载');
+      }
+      $('lyricDownload').addEventListener('click', startDownload);
+      $('downloadBtn').addEventListener('click', startDownload);
 
       // 默认最大音量
       audio.volume = 1.0;
@@ -2562,7 +2592,7 @@
       function fmtCount(n){ n=Number(n||0); if(n>=1e8) return (n/1e8).toFixed(1)+'亿'; if(n>=1e4) return (n/1e4).toFixed(1)+'万'; return String(n); }
       function picUrl(pic,size){ if(!pic) return coverFallback; var u=pic; if(u.indexOf('music.126.net')!==-1){ u=u.split('?')[0]+'?param='+size+'y'+size; } return u; }
       function plCard(pl){ return '<button class="pl-card" data-pl-id="'+pl.id+'" type="button"><span class="pl-pic"><img src="'+picUrl(pl.pic,300)+'" alt="" loading="lazy">'+(pl.playCount?'<span class="pl-plays">▶ '+fmtCount(pl.playCount)+'</span>':'')+'</span><p>'+escapeHtml(pl.name)+'</p></button>'; }
-      function miniSong(song,idx,listName){ return '<button class="mini-song" data-mini="'+listName+'" data-idx="'+idx+'" type="button"><img src="'+imageUrl(song,120)+'" alt="" loading="lazy"><span><b>'+escapeHtml(song.name||'')+'</b><small>'+escapeHtml(song.artist||'')+'</small></span></button>'; }
+      function miniSong(song,idx,listName){ return '<button class="mini-song" data-mini="'+listName+'" data-idx="'+idx+'" data-id="'+song.id+'" type="button"><img src="'+imageUrl(song,120)+'" alt="" loading="lazy"><span><b>'+escapeHtml(song.name||'')+'</b><small>'+escapeHtml(song.artist||'')+'</small></span></button>'; }
       var discoverDataCache=null;
       function renderDiscover(){
         var box=$('discover'); if(!box) return;
@@ -2605,7 +2635,9 @@
           discoverDataCache=d; renderDiscover();
         }).catch(function(){ var b=$('discover'); if(b&&!discoverDataCache) b.innerHTML=''; });
       }
+      var _wsSeq=0;
       function showWorkspace(html){
+        _wsSeq++;
         $('discover').style.display='none'; $('subtabs').style.display='none';
         content.style.display='none'; $('workspacePanel').hidden=false;
         $('workspacePanel').innerHTML=html; window.scrollTo(0,0);
@@ -2615,7 +2647,7 @@
         opts=opts||{};
         return '<div class="panel">'+songs.map(function(song,index){
           var playing=state.currentSong&&songKey(state.currentSong)===songKey(song);
-          return '<div class="song'+(playing?' playing':'')+'" data-index="'+index+'"><div class="index">'+(index+1)+'</div>'
+          return '<div class="song'+(playing?' playing':'')+'" data-index="'+index+'" data-id="'+song.id+'"><div class="index">'+(index+1)+'</div>'
             +'<img class="cover" src="'+imageUrl(song,100)+'" alt="" loading="lazy">'
             +'<div class="song-main"><div class="song-name">'+escapeHtml(song.name||'')+'</div>'
             +'<div class="song-meta">'+escapeHtml((song.artist||'')+(song.album?' · '+song.album:''))+'</div></div>'
@@ -2631,11 +2663,11 @@
             var idx=Number(row.dataset.index);
             if(e.target.closest('.del-one')){ if(opts.onDelete) opts.onDelete(idx); return; }
             if(e.target.closest('.like-one')){ toggleLike(songs[idx]); row.querySelector('.like-one').classList.toggle('liked',isLiked(songs[idx])); return; }
-            playAt(idx);
+            playAt(idx,{list:songs});
           });
         });
         var playAll=$('wsPlayAll');
-        if(playAll) playAll.addEventListener('click',function(){ if(songs.length) playAt(0); });
+        if(playAll) playAll.addEventListener('click',function(){ if(songs.length) playAt(0,{list:songs}); });
       }
       function detailPage(head,songs,extraBtn,opts){
         showWorkspace(head+'<div class="detail-actions"><button class="btn-red" id="wsPlayAll" type="button">▶ 播放全部</button>'+(extraBtn||'')+'</div>'
@@ -2690,7 +2722,9 @@
       }
       function openPlaylist(id){
         showWorkspace('<div class="empty">正在加载歌单...</div>');
+        var seq=_wsSeq;
         fetchJsonRetry(API+'/api/playlist-detail?id='+encodeURIComponent(id)).then(function(d){
+          if(seq!==_wsSeq) return;
           var pl=d.playlist||{};
           var head='<div class="detail-head"><img src="'+picUrl(pl.pic,400)+'" alt=""><div><h2>'+escapeHtml(pl.name||'歌单')+'</h2><p>'
             +escapeHtml(pl.creator||'')+(pl.playCount?' · 播放 '+fmtCount(pl.playCount):'')+' · '+(pl.trackCount||d.songs.length)+' 首</p><p>'+escapeHtml(pl.description||'')+'</p></div></div>';
@@ -2711,7 +2745,9 @@
       }
       function openArtist(id){
         showWorkspace('<div class="empty">正在加载歌手...</div>');
+        var seq=_wsSeq;
         fetchJsonRetry(API+'/api/artist?id='+encodeURIComponent(id)).then(function(d){
+          if(seq!==_wsSeq) return;
           var a=d.artist||{};
           var head='<div class="detail-head"><img src="'+picUrl(a.pic,400)+'" alt="" style="border-radius:50%"><div><h2>'+escapeHtml(a.name||'歌手')+'</h2><p>'
             +(a.musicSize?a.musicSize+' 首歌曲 · ':'')+(a.albumSize?a.albumSize+' 张专辑':'')+'</p><p>'+escapeHtml(a.briefDesc||'')+'</p></div></div>'
@@ -2721,7 +2757,9 @@
       }
       function openAlbum(id){
         showWorkspace('<div class="empty">正在加载专辑...</div>');
+        var seq=_wsSeq;
         fetchJsonRetry(API+'/api/album?id='+encodeURIComponent(id)).then(function(d){
+          if(seq!==_wsSeq) return;
           var a=d.album||{};
           var head='<div class="detail-head"><img src="'+picUrl(a.pic,400)+'" alt=""><div><h2>'+escapeHtml(a.name||'专辑')+'</h2><p>'
             +escapeHtml(a.artist||'')+(a.publishTime?' · '+new Date(a.publishTime).getFullYear():'')+'</p><p>'+escapeHtml(a.description||'')+'</p></div></div>';
@@ -2836,7 +2874,9 @@
         Array.prototype.forEach.call($('workspacePanel').querySelectorAll('[data-stype]'),function(el){
           el.addEventListener('click',function(){ renderSearchPage(keyword,el.dataset.stype); });
         });
+        var seq=_wsSeq;
         fetchJsonRetry(API+'/api/search-all?keyword='+encodeURIComponent(keyword)+'&type='+type).then(function(d){
+          if(seq!==_wsSeq) return;
           var box=$('searchResult'); if(!box) return;
           if(type==='song'){
             state.searchSongs=d.songs||[];
@@ -2888,11 +2928,19 @@
         var al=e.target.closest('[data-album-id]');
         if(al){ openAlbum(al.dataset.albumId); return; }
         var mini=e.target.closest('[data-mini]');
-        if(mini&&state._dailySongs){ state.songs=state._dailySongs; playAt(Number(mini.dataset.idx)); return; }
+        if(mini&&state._dailySongs){
+          var midx=Number(mini.dataset.idx);
+          if(mini.dataset.id&&(!state._dailySongs[midx]||String(state._dailySongs[midx].id)!==String(mini.dataset.id))){
+            midx=-1;
+            for(var mi=0;mi<state._dailySongs.length;mi++) if(String(state._dailySongs[mi].id)===String(mini.dataset.id)){midx=mi;break;}
+            if(midx<0) return;
+          }
+          playAt(midx,{list:state._dailySongs}); return;
+        }
         var sc=e.target.closest('[data-short]');
         if(sc){
           var k=sc.dataset.short;
-          if(k==='daily'&&state._dailySongs&&state._dailySongs.length){ state.songs=state._dailySongs; playAt(0); }
+          if(k==='daily'&&state._dailySongs&&state._dailySongs.length){ playAt(0,{list:state._dailySongs}); }
           else if(k==='playlists') switchTab('playlists');
           else if(k==='charts'){ var c=$('discCharts'); if(c) c.scrollIntoView({behavior:'smooth'}); }
           else if(k==='artists'){ var a=$('discArtists'); if(a) a.scrollIntoView({behavior:'smooth'}); }
@@ -2906,9 +2954,10 @@
         var fs=document.querySelector('.lyric-fullscreen');
         fs.classList.add('lyric-mode'); $('lyricHint').textContent='点歌词回到唱片';
       });
-      $('lyricBody').addEventListener('dblclick',function(){
+      $('lyricHint').addEventListener('click',function(){
         var fs=document.querySelector('.lyric-fullscreen');
-        fs.classList.remove('lyric-mode'); $('lyricHint').textContent='点唱片看歌词';
+        var on=fs.classList.toggle('lyric-mode');
+        $('lyricHint').textContent=on?'点歌词回到唱片':'点唱片看歌词';
       });
       function syncLyricModeBtn(){ var b=$('lyricModeBtn'); if(b) b.textContent=modeNames[state.playMode]; }
       $('lyricModeBtn').addEventListener('click',function(){

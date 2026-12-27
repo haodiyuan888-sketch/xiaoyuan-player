@@ -76,7 +76,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2026.12.27.5';
+const APP_VERSION = '2026.12.27.6';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -824,6 +824,8 @@ async function neteaseVipUrl(songId, quality, clientIp) {
         const resp = await neFetch(a.url, { headers });
         const data = await resp.json().catch(() => ({}));
         const item = data && Array.isArray(data.data) ? data.data[0] : null;
+        // 校验返回歌曲 id 与点击一致，不一致绝不用（防播错歌），回退同 id 直连
+        if (item && item.id != null && String(item.id) !== String(songId)) continue;
         const url = fixHttpUrl((item && item.url) || '');
         neteaseDebug = `neVip level=${a.level} code=${(item && item.code) || data.code || 0} br=${(item && item.br) || 0} type=${(item && item.type) || ''} got=${Boolean(url)} ipBound=${Boolean(clientIp)}`;
         // 去掉绑定IP的签名参数(vuutv/authSecret)，直链才能在任何手机上播
@@ -1452,11 +1454,10 @@ async function handleApi(req, res, pathname, query) {
       try {
         const nameParts = name.split(' - ');
         const cdnUrl = await resolvePlayUrl(id, quality, nameParts[0] || '', nameParts.slice(1).join(' - ') || '', query.get('duration') || '', clientIpOf(req));
-        if (cdnUrl && /music\.(126\.net|163\.com)/.test(cdnUrl)) {
-          // 会员直链绑定下载者手机IP，服务器中转会被CDN拒，直接跳转下载
-          res.writeHead(302, { ...CORS, Location: cdnUrl, 'Cache-Control': 'no-store' });
-          res.end();
-        } else if (cdnUrl && cdnUrl.startsWith('http')) {
+        if (cdnUrl && cdnUrl.startsWith('http')) {
+          // 一律服务器中转并带 Content-Disposition，手机浏览器才会真正下载；
+          // 以前会员直链 302 跳 CDN 没有下载头，会被浏览器/微信当打开音频拦截。
+          // 直链签名参数已在取链时去掉，中转可达；中转失败才回退 302 直链。
           const origWriteHead = res.writeHead.bind(res);
           res.writeHead = function (code, headers) {
             origWriteHead(code, {
@@ -1466,7 +1467,7 @@ async function handleApi(req, res, pathname, query) {
             });
           };
           streamRemote(req, res, cdnUrl, 0, () => {
-            if (!res.headersSent) { res.writeHead(404, CORS); res.end('下载失败'); }
+            if (!res.headersSent) { res.writeHead(302, { ...CORS, Location: cdnUrl, 'Cache-Control': 'no-store' }); res.end(); }
           });
         } else {
           res.writeHead(404, CORS); res.end('没有可播放的音乐地址');
