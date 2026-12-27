@@ -76,7 +76,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2026.12.27.3';
+const APP_VERSION = '2026.12.27.4';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -993,7 +993,7 @@ setTimeout(async () => {
       let songs = await playlistSongs(item.id).catch(() => []);
       return { name: item.name, id: item.id, songs: songs.slice(0, 200) };
     }));
-    searchCache.set('__cats__', { time: Date.now(), data: cats });
+    if (cats.some((c) => c.songs && c.songs.length)) searchCache.set('__cats__', { time: Date.now(), data: cats });
     console.log('分类缓存已预热');
   } catch {}
 }, 2000);
@@ -1283,21 +1283,12 @@ function readBody(req) {
   });
 }
 
-function userFile(uid) {
-  const safe = String(uid || 'guest').replace(/[^a-zA-Z0-9_-]/g, '_');
-  return path.join(DATA_DIR, `${safe}.json`);
-}
 
 // ========== API 路由 ==========
 
 async function handleApi(req, res, pathname, query) {
   kgRestoreFromCookie(req);
   neRestoreFromCookie(req);
-  // 音源信息
-  if (pathname === '/api/sources') {
-    writeJson(res, 200, [SOURCE_INFO]);
-    return true;
-  }
 
   // 搜索
   if (pathname === '/api/search') {
@@ -1307,46 +1298,7 @@ async function handleApi(req, res, pathname, query) {
     return true;
   }
 
-  // 歌单
-  if (pathname === '/api/playlist') {
-    const id = String(query.get('id') || '').trim();
-    if (!id) writeJson(res, 400, { error: '缺少歌单 ID' });
-    else {
-      try { writeJson(res, 200, await playlistSongs(id)); }
-      catch { writeJson(res, 200, []); }
-    }
-    return true;
-  }
 
-  // 推荐（合并四个中文歌单）
-  if (pathname === '/api/recommend') {
-    try {
-      const [douyin, up, hot, newsongs] = await Promise.all([
-        playlistSongs('2809513713').catch(() => []), // 抖音热歌
-        playlistSongs('19723756').catch(() => []),  // 飙升榜
-        playlistSongs('3778678').catch(() => []),    // 热歌榜
-        playlistSongs('3779629').catch(() => []),    // 新歌榜
-      ]);
-      const daily = await neteaseDailySongs();
-      const isChinese = (s) => /[一-鿿]/.test(s.name || '');
-      const lists = [daily, douyin.filter(isChinese), up.filter(isChinese), hot.filter(isChinese), newsongs.filter(isChinese)];
-      const merged = [];
-      const seen = new Set();
-      const maxLen = Math.max(...lists.map((l) => l.length));
-      for (let i = 0; i < maxLen; i++) {
-        for (const list of lists) {
-          if (i < list.length && !seen.has(list[i].id)) {
-            seen.add(list[i].id);
-            merged.push(list[i]);
-          }
-        }
-      }
-      writeJson(res, 200, merged.slice(0, 600));
-    } catch {
-      writeJson(res, 200, []);
-    }
-    return true;
-  }
 
   // 分类板块（30分钟缓存 + 启动预热）
   const CATS_CACHE_KEY = '__cats__';
@@ -1372,7 +1324,7 @@ async function handleApi(req, res, pathname, query) {
         }
         return { name: item.name, id: item.id, songs: songs.slice(0, 200) };
       }));
-      searchCache.set(CATS_CACHE_KEY, { time: Date.now(), data: categories });
+      if (categories.some((c) => c.songs && c.songs.length)) searchCache.set(CATS_CACHE_KEY, { time: Date.now(), data: categories }); // 空结果不缓存，避免接口抖动毒化30分钟
       const daily = await neteaseDailySongs();
       writeJson(res, 200, daily.length ? [{ name: '每日推荐', id: 'daily', songs: daily }, ...categories] : categories);
     } catch {
@@ -1437,21 +1389,6 @@ async function handleApi(req, res, pathname, query) {
     return true;
   }
 
-  // URL 解析
-  if (pathname === '/api/urls') {
-    const id = String(query.get('id') || '').trim();
-    const source = String(query.get('provider') || 'netease');
-    if (!id) writeJson(res, 400, { error: '缺少歌曲 ID' });
-    else {
-      let urls = [];
-      try {
-        const url = await resolvePlayUrl(id, String(query.get('quality') || '320'), query.get('name') || '', query.get('artist') || '', query.get('duration') || '', clientIpOf(req));
-        if (url && url.startsWith('http')) urls.push({ url });
-      } catch {}
-      writeJson(res, 200, { id, source: 'unified', urls });
-    }
-    return true;
-  }
 
   // 流媒体
   if (pathname === '/api/stream') {
@@ -1541,25 +1478,6 @@ async function handleApi(req, res, pathname, query) {
     return true;
   }
 
-  // 用户数据
-  if (pathname === '/api/user/save' && req.method === 'POST') {
-    try {
-      const uid = query.get('uid') || 'guest';
-      const body = await readBody(req);
-      JSON.parse(body);
-      fs.writeFileSync(userFile(uid), body);
-      writeJson(res, 200, { ok: true });
-    } catch { writeJson(res, 400, { error: '数据格式错误' }); }
-    return true;
-  }
-
-  if (pathname === '/api/user/load') {
-    try {
-      const uid = query.get('uid') || 'guest';
-      writeJson(res, 200, JSON.parse(fs.readFileSync(userFile(uid), 'utf8')));
-    } catch { writeJson(res, 200, {}); }
-    return true;
-  }
 
   // 酷狗扫码登录页与接口（token 只存服务器，不返回浏览器）
   if (pathname === '/kugou-login') {
