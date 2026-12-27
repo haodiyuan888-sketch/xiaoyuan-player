@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.27.17">
+  <meta name="xy-version" content="2026.12.27.18">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#090909">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1315,6 +1315,26 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
     html{background:#fdf6f8}
     :root{--card:#fff}
     @media (prefers-color-scheme:dark){html{background:#171114}:root{--card:#241a20}}
+
+    /* ===== v2026.12.27.18 迷你播放器修复：歌名单份省略/封面歌名可点进播放页/手机端歌词按钮不隐藏 ===== */
+    .player{z-index:45}
+    .player-row{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:10px;align-items:center}
+    .player .cover{width:48px;height:48px;flex:none;cursor:pointer}
+    .now-info{min-width:0;cursor:pointer;overflow:hidden}
+    .now-title{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .now-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .controls{display:flex;align-items:center;gap:2px;flex:none;flex-wrap:nowrap}
+    .controls .icon-btn{width:34px;height:34px;flex:none}
+    .controls .play-btn{width:44px;height:44px;flex:none}
+    .controls #lyricBtn{display:inline-flex}
+    @media (max-width:620px){
+      .player-row{grid-template-columns:44px minmax(0,1fr) auto;gap:8px}
+      .player .cover{width:44px;height:44px}
+      .controls .icon-btn{width:31px;height:31px}
+      .controls .play-btn{width:42px;height:42px}
+      .controls #likeBtn{display:none}
+      .controls #lyricBtn{display:inline-flex!important}
+    }
 </style>
 </head>
 <body>
@@ -1402,7 +1422,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
       </div>
       <div class="player-row">
         <img class="cover" id="nowCover" alt="">
-        <div>
+        <div class="now-info" id="nowInfo">
           <div class="now-title" id="nowTitle">请选择歌曲播放</div>
           <div class="now-sub" id="nowSub">点击歌曲播放</div>
         </div>
@@ -1840,13 +1860,9 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         }
         loadLyric(song);
         var nameText = song.name || '未知歌曲';
-        if (nameText.length > 7) {
-          $('nowTitle').className = 'now-title scroll';
-          $('nowTitle').innerHTML = '<span class="title-inner">' + escapeHtml(nameText) + '</span><span class="title-inner">' + escapeHtml(nameText) + '</span>';
-        } else {
-          $('nowTitle').className = 'now-title';
-          $('nowTitle').textContent = nameText;
-        }
+        $('nowTitle').className = 'now-title';
+        $('nowTitle').textContent = nameText;
+        $('nowTitle').title = nameText;
         $('nowSub').textContent = (song.artist || '未知歌手');
         $('nowCover').src = imageUrl(song, 160); var vc=$('vinylCover'); if(vc) vc.src=imageUrl(song,400); $('lyricTitle').textContent=song.name||''; $('lyricArtist').textContent=song.artist||'';
         updateCoverBg(song);
@@ -2559,6 +2575,8 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
       // 点击播放器标题区域也打开歌词
       $('nowTitle').addEventListener('click', showLyric);
       $('nowSub').addEventListener('click', showLyric);
+      $('nowCover').addEventListener('click', showLyric);
+      $('nowInfo').addEventListener('click', showLyric);
       $('lyricOverlay').addEventListener('click', function (e) {
         if (e.target === $('lyricOverlay')) hideLyric();
       });
