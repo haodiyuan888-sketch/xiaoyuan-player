@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.27.4">
+  <meta name="xy-version" content="2026.12.27.5">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#090909">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1249,6 +1249,16 @@
     body.no-trans .lyric-trans{display:none}
     .lyric-controls{flex-wrap:wrap;row-gap:6px}
     @media (max-width:620px){.xy-fab{bottom:calc(var(--nav-h) + 122px + env(safe-area-inset-bottom))}.xy-tools{bottom:calc(var(--nav-h) + 176px + env(safe-area-inset-bottom))}.xy-top{bottom:calc(var(--nav-h) + 122px + env(safe-area-inset-bottom))}}
+    /* ===== 删除功能 v2026.12.27.5 ===== */
+    .song-actions .del-one{width:40px;height:40px;color:var(--muted)}
+    .song-actions .del-one:active{color:var(--accent)}
+    .toast.has-undo{pointer-events:auto;display:flex;align-items:center;gap:14px}
+    .toast .toast-undo{border:0;background:none;color:#ff8a80;font-weight:700;font-size:14px;padding:4px 2px}
+    .pl-wrap{position:relative;flex:0 0 118px}
+    .pl-wrap .pl-card{width:100%}
+    .pl-del{position:absolute;top:4px;right:4px;width:28px;height:28px;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:16px;line-height:1;z-index:2}
+    .row-del{margin-left:auto;flex-shrink:0;border:0;background:none;color:var(--muted);font-size:13px;padding:10px 4px 10px 14px}
+    .row-del:active{color:var(--accent)}
   </style>
 </head>
 <body>
@@ -1544,7 +1554,11 @@
         var target = event.target;
         // 查找最近的可播放行（支持 .song / .hist-item 等所有带 data-index 的行）
         var row = target.closest('[data-index]');
-        if (target.classList.contains('like-one')) {
+        if (target.closest('.del-one')) {
+          if (row && state.view === 'favorite') removeFavorite(Number(row.dataset.index));
+          return;
+        }
+        if (target.closest('.like-one')) {
           if (row) {
             var index = Number(row.dataset.index);
             toggleLike(state.songs[index]);
@@ -1554,7 +1568,7 @@
           }
           return;
         }
-        if (target.classList.contains('play-one')) {
+        if (target.closest('.play-one')) {
           if (row) playAt(Number(row.dataset.index));
           return;
         }
@@ -1591,12 +1605,35 @@
         }
       }
 
-      function toast(message) {
+      function toast(message, undoFn) {
         var el = $('toast');
-        el.textContent = message;
-        el.classList.add('show');
         clearTimeout(el._timer);
-        el._timer = setTimeout(function () { el.classList.remove('show'); }, 1800);
+        if (undoFn) {
+          el.innerHTML = '<span>' + escapeHtml(message) + '</span><button class="toast-undo" type="button">撤销</button>';
+          el.classList.add('has-undo');
+          el.querySelector('.toast-undo').addEventListener('click', function () {
+            el.classList.remove('show'); el.classList.remove('has-undo');
+            undoFn();
+          });
+        } else {
+          el.textContent = message;
+          el.classList.remove('has-undo');
+        }
+        el.classList.add('show');
+        el._timer = setTimeout(function () { el.classList.remove('show'); el.classList.remove('has-undo'); }, undoFn ? 5000 : 1800);
+      }
+      // 删除歌曲时同步播放队列：正在播的不打断（保留到播完），其余从队列移除并修正下标
+      function pruneQueue(song) {
+        if (!state.queue || !state.queue.length) return;
+        var curKey = state.currentSong ? songKey(state.currentSong) : null;
+        var removedBefore = 0;
+        state.queue = state.queue.filter(function (item, i) {
+          if (songKey(item) !== songKey(song)) return true;
+          if (curKey && songKey(item) === curKey && i === state.queueIndex) return true;
+          if (i < state.queueIndex) removedBefore++;
+          return false;
+        });
+        state.queueIndex = Math.max(0, state.queueIndex - removedBefore);
       }
 
       function formatTime(value) {
@@ -1885,6 +1922,22 @@
         save('xym_favorite', state.favorite);
         syncLikeUI();
       }
+      function removeFavorite(index) {
+        var song = state.favorite[index];
+        if (!song) return;
+        state.favorite.splice(index, 1);
+        save('xym_favorite', state.favorite);
+        pruneQueue(song);
+        syncLikeUI();
+        if (state.view === 'favorite') renderFavorite();
+        toast('已从我喜欢删除', function () {
+          state.favorite.splice(Math.min(index, state.favorite.length), 0, song);
+          save('xym_favorite', state.favorite);
+          syncLikeUI();
+          if (state.view === 'favorite') renderFavorite();
+          toast('已恢复');
+        });
+      }
 
       function addRecent(song) {
         song.playedAt = Date.now();
@@ -2098,6 +2151,7 @@
               '<div class="song-actions">' +
               '<button class="icon-btn play-one" title="播放"><svg viewBox="0 0 24 24">' + (playing && state.playing ? '<rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/>' : '<polygon points="8,5 19,12 8,19"/>') + '</svg></button>' +
               '<button class="icon-btn like-one liked" title="取消收藏"><svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></button>' +
+              '<button class="icon-btn del-one" title="删除"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2m-8 0 1 13h8l1-13M10 11v6M14 11v6"/></svg></button>' +
               '</div></div>';
           }).join('');
         }
@@ -2636,21 +2690,26 @@
         content.style.display='none'; $('workspacePanel').hidden=false;
         $('workspacePanel').innerHTML=html; window.scrollTo(0,0);
       }
-      function songRows(songs){
+      var TRASH_SVG='<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2m-8 0 1 13h8l1-13M10 11v6M14 11v6"/></svg>';
+      function songRows(songs,opts){
+        opts=opts||{};
         return '<div class="panel">'+songs.map(function(song,index){
           var playing=state.currentSong&&songKey(state.currentSong)===songKey(song);
           return '<div class="song'+(playing?' playing':'')+'" data-index="'+index+'"><div class="index">'+(index+1)+'</div>'
             +'<img class="cover" src="'+imageUrl(song,100)+'" alt="" loading="lazy">'
             +'<div class="song-main"><div class="song-name">'+escapeHtml(song.name||'')+'</div>'
             +'<div class="song-meta">'+escapeHtml((song.artist||'')+(song.album?' · '+song.album:''))+'</div></div>'
-            +'<div class="song-actions"><button class="icon-btn like-one'+(isLiked(song)?' liked':'')+'" title="收藏"><svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></button></div></div>';
+            +'<div class="song-actions"><button class="icon-btn like-one'+(isLiked(song)?' liked':'')+'" title="收藏"><svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></button>'
+            +(opts.deletable?'<button class="icon-btn del-one" title="删除">'+TRASH_SVG+'</button>':'')+'</div></div>';
         }).join('')+'</div>';
       }
-      function bindWorkspaceSongs(songs){
+      function bindWorkspaceSongs(songs,opts){
+        opts=opts||{};
         state.songs=songs;
         Array.prototype.forEach.call($('workspacePanel').querySelectorAll('.song[data-index]'),function(row){
           row.addEventListener('click',function(e){
             var idx=Number(row.dataset.index);
+            if(e.target.closest('.del-one')){ if(opts.onDelete) opts.onDelete(idx); return; }
             if(e.target.closest('.like-one')){ toggleLike(songs[idx]); row.querySelector('.like-one').classList.toggle('liked',isLiked(songs[idx])); return; }
             playAt(idx);
           });
@@ -2658,10 +2717,56 @@
         var playAll=$('wsPlayAll');
         if(playAll) playAll.addEventListener('click',function(){ if(songs.length) playAt(0); });
       }
-      function detailPage(head,songs,extraBtn){
+      function detailPage(head,songs,extraBtn,opts){
         showWorkspace(head+'<div class="detail-actions"><button class="btn-red" id="wsPlayAll" type="button">▶ 播放全部</button>'+(extraBtn||'')+'</div>'
-          +(songs.length?songRows(songs):'<div class="empty">暂无歌曲</div>'));
-        bindWorkspaceSongs(songs);
+          +(songs.length?songRows(songs,opts):'<div class="empty">暂无歌曲</div>'));
+        bindWorkspaceSongs(songs,opts);
+      }
+      // 删除我收藏/新建的歌单（在线收藏与本地歌单通用），带撤销
+      function deleteMyPlaylist(id,after){
+        var all=myPlaylists();
+        var idx=-1;
+        for(var i=0;i<all.length;i++){ if(String(all[i].id)===String(id)){ idx=i; break; } }
+        if(idx<0) return;
+        var removed=all.splice(idx,1)[0];
+        save('xym_myplaylists',all);
+        if(after) after();
+        toast('已删除歌单「'+removed.name+'」',function(){
+          var list=myPlaylists();
+          list.splice(Math.min(idx,list.length),0,removed);
+          save('xym_myplaylists',list);
+          if(after) after();
+          toast('已恢复');
+        });
+      }
+      // 本地歌单详情：歌曲可删、歌单可删
+      function openLocalPlaylist(id){
+        var pl=null;
+        myPlaylists().forEach(function(x){ if(String(x.id)===String(id)) pl=x; });
+        if(!pl){ toast('歌单不存在了'); renderMine(); return; }
+        var songs=pl.songs||[];
+        var head='<div class="detail-head"><img src="'+picUrl(pl.pic,400)+'" alt=""><div><h2>'+escapeHtml(pl.name)+'</h2><p>'+songs.length+' 首</p></div></div>';
+        detailPage(head,songs,'<button class="btn-grey" id="wsDelPl" type="button">删除歌单</button>',{
+          deletable:true,
+          onDelete:function(idx){
+            var all=myPlaylists(); var target=null;
+            all.forEach(function(x){ if(String(x.id)===String(id)) target=x; });
+            if(!target||!target.songs||!target.songs[idx]) return;
+            var song=target.songs.splice(idx,1)[0];
+            save('xym_myplaylists',all);
+            pruneQueue(song);
+            openLocalPlaylist(id);
+            toast('已从歌单删除',function(){
+              var list=myPlaylists(); var t=null;
+              list.forEach(function(x){ if(String(x.id)===String(id)) t=x; });
+              if(t){ t.songs=t.songs||[]; t.songs.splice(Math.min(idx,t.songs.length),0,song); save('xym_myplaylists',list); }
+              openLocalPlaylist(id);
+              toast('已恢复');
+            });
+          }
+        });
+        var db=$('wsDelPl');
+        if(db) db.addEventListener('click',function(){ deleteMyPlaylist(id,function(){ renderMine(); }); });
       }
       function openPlaylist(id){
         showWorkspace('<div class="empty">正在加载歌单...</div>');
@@ -2669,13 +2774,18 @@
           var pl=d.playlist||{};
           var head='<div class="detail-head"><img src="'+picUrl(pl.pic,400)+'" alt=""><div><h2>'+escapeHtml(pl.name||'歌单')+'</h2><p>'
             +escapeHtml(pl.creator||'')+(pl.playCount?' · 播放 '+fmtCount(pl.playCount):'')+' · '+(pl.trackCount||d.songs.length)+' 首</p><p>'+escapeHtml(pl.description||'')+'</p></div></div>';
-          detailPage(head,d.songs,'<button class="btn-grey" id="wsCollect" type="button">收藏歌单</button>');
+          var collected=myPlaylists().some(function(x){return String(x.id)===String(pl.id);});
+          detailPage(head,d.songs,'<button class="btn-grey" id="wsCollect" type="button">'+(collected?'取消收藏':'收藏歌单')+'</button>');
           var c=$('wsCollect');
           if(c) c.addEventListener('click',function(){
-            var mine=load('xym_myplaylists')||[];
-            if(mine.some(function(x){return String(x.id)===String(pl.id);})){ toast('已经收藏过了'); return; }
+            if(myPlaylists().some(function(x){return String(x.id)===String(pl.id);})){
+              deleteMyPlaylist(pl.id,function(){ openPlaylist(pl.id); });
+              return;
+            }
+            var mine=myPlaylists();
             mine.unshift({id:String(pl.id),name:pl.name,pic:pl.pic,online:true});
             save('xym_myplaylists',mine); toast('歌单已收藏到「我的」');
+            c.textContent='取消收藏';
           });
         }).catch(function(){ showWorkspace('<div class="empty"><strong>歌单加载失败</strong><br>请检查网络后重试</div>'); });
       }
@@ -2705,12 +2815,19 @@
         var html='<div class="my-head"><h2>歌单</h2><p>推荐歌单、排行榜和你收藏的歌单</p></div>';
         if(mine.length){
           html+='<div class="disc-sec-head"><h2>我收藏的歌单</h2></div><div class="hscroll">'
-            +mine.map(function(pl){return plCard({id:pl.id,name:pl.name,pic:pl.pic,playCount:0});}).join('')+'</div>';
+            +mine.map(function(pl){
+              var card=pl.online?plCard({id:pl.id,name:pl.name,pic:pl.pic,playCount:0})
+                :'<button class="pl-card" data-local-pl="'+pl.id+'" type="button"><span class="pl-pic"><img src="'+picUrl(pl.pic,300)+'" alt="" loading="lazy"></span><p>'+escapeHtml(pl.name)+'</p></button>';
+              return '<span class="pl-wrap">'+card+'<button class="pl-del" data-delpl="'+pl.id+'" type="button" title="删除歌单">×</button></span>';
+            }).join('')+'</div>';
         }
         if(d.playlists.length) html+='<div class="disc-sec-head"><h2>推荐歌单</h2></div><div class="hscroll">'+d.playlists.map(plCard).join('')+'</div>';
         if(d.toplists.length) html+='<div class="disc-sec-head"><h2>排行榜</h2></div><div class="hscroll">'+d.toplists.map(plCard).join('')+'</div>';
         if(!d.playlists.length&&!mine.length) html+='<div class="empty">正在加载歌单...</div>';
         showWorkspace(html);
+        Array.prototype.forEach.call($('workspacePanel').querySelectorAll('[data-delpl]'),function(el){
+          el.addEventListener('click',function(e){ e.stopPropagation(); deleteMyPlaylist(el.dataset.delpl,function(){ renderPlaylistsTab(); }); });
+        });
         if(!discoverDataCache) loadDiscover();
       }
       function renderMine(){
@@ -2728,7 +2845,7 @@
           +'<button class="btn-grey" id="myTools" type="button">✦ 实用工具</button></div>';
         if(mine.length){
           html+='<div class="disc-sec-head"><h2>我的歌单</h2></div>'+mine.map(function(pl,i){
-            return '<div class="hot-row" data-mypl="'+i+'"><img src="'+picUrl(pl.pic,100)+'" alt="" style="width:46px;height:46px;border-radius:8px;object-fit:cover"><span>'+escapeHtml(pl.name)+'</span><small>'+(pl.online?'收藏的歌单':((pl.songs||[]).length+' 首'))+'</small></div>';
+            return '<div class="hot-row" data-mypl="'+i+'"><img src="'+picUrl(pl.pic,100)+'" alt="" style="width:46px;height:46px;border-radius:8px;object-fit:cover"><span>'+escapeHtml(pl.name)+'</span><small>'+(pl.online?'收藏的歌单':((pl.songs||[]).length+' 首'))+'</small><button class="row-del" data-delpl="'+pl.id+'" type="button">删除</button></div>';
           }).join('');
         }
         if(state.favorite.length){
@@ -2746,11 +2863,15 @@
           });
         });
         Array.prototype.forEach.call($('workspacePanel').querySelectorAll('[data-mypl]'),function(el){
-          el.addEventListener('click',function(){
+          el.addEventListener('click',function(e){
+            if(e.target.closest('[data-delpl]')) return;
             var pl=myPlaylists()[Number(el.dataset.mypl)]; if(!pl) return;
             if(pl.online) openPlaylist(pl.id);
-            else detailPage('<div class="detail-head"><img src="'+picUrl(pl.pic,400)+'" alt=""><div><h2>'+escapeHtml(pl.name)+'</h2><p>'+((pl.songs||[]).length)+' 首</p></div></div>',pl.songs||[]);
+            else openLocalPlaylist(pl.id);
           });
+        });
+        Array.prototype.forEach.call($('workspacePanel').querySelectorAll('[data-delpl]'),function(el){
+          el.addEventListener('click',function(e){ e.stopPropagation(); deleteMyPlaylist(el.dataset.delpl,function(){ renderMine(); }); });
         });
         var mt=$('myTools'); if(mt) mt.addEventListener('click',function(){ var f=$('xyFab'); if(f) f.click(); });
         var np=$('myNewPl');
@@ -2839,6 +2960,9 @@
         var b=e.target.closest('button[data-tab]'); if(b) switchTab(b.dataset.tab);
       });
       document.addEventListener('click',function(e){
+        if(e.target.closest('[data-delpl]')) return;
+        var lpl=e.target.closest('[data-local-pl]');
+        if(lpl){ openLocalPlaylist(lpl.dataset.localPl); return; }
         var pl=e.target.closest('[data-pl-id]');
         if(pl){ openPlaylist(pl.dataset.plId); return; }
         var ar=e.target.closest('[data-artist-id]');
