@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.27.29">
+  <meta name="xy-version" content="2026.12.27.30">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#ef7aa5">
   <meta name="mobile-web-app-capable" content="yes">
@@ -1588,8 +1588,8 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         }
         if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
       }
-      document.addEventListener('click', unlockAudio);
-      document.addEventListener('touchend', unlockAudio);
+      document.addEventListener('click', function () { unlockAudio(); resumeIfInterrupted(); });
+      document.addEventListener('touchend', function () { unlockAudio(); resumeIfInterrupted(); });
       // 微信内置浏览器：JSBridge 就绪后解锁音频，悬浮窗/切聊天尽量不断播
       document.addEventListener('WeixinJSBridgeReady', function () { unlockAudio(); resumeIfInterrupted(); }, false);
 
@@ -2894,7 +2894,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         $('lyricCurTime').textContent = $('curTime').textContent;
         syncMediaSession();
       });
-      audio.addEventListener('play', function () { _switching = false; markIntentPlay(); state.playing = true; updatePlayButton(); syncMediaSession(true); });
+      audio.addEventListener('play', function () { _switching = false; markIntentPlay(); state.playing = true; updatePlayButton(); syncMediaSession(true); saveResume(); });
       audio.addEventListener('playing', function () { syncMediaSession(true); });
       audio.addEventListener('pause', function () {
         state.playing = false; updatePlayButton(); syncMediaSession(); saveResume();
