@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.27.21">
+  <meta name="xy-version" content="2026.12.27.22">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#090909">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1348,7 +1348,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
     .mode-popover{bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 8px)}
     .xy-top{bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 16px)}
 
-    /* ===== v2026.12.27.21 底部留白修复：播放器实际高度预留足、底栏不透内容 ===== */
+    /* ===== v2026.12.27.22 底部留白修复：播放器实际高度预留足、底栏不透内容 ===== */
     :root{--nav-h:58px;--player-h:116px}
     body{padding-bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 28px)!important}
     .app{padding-bottom:28px}
@@ -1576,22 +1576,35 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
       // 看门狗：通话结束/音频焦点恢复后 5 秒内自动续播（用户主动暂停不续）
       setInterval(function () { resumeIfInterrupted(); }, 5000);
 
-      // Media Session API —— 状态栏/锁屏控制 + 后台播放
-      if ('mediaSession' in navigator) {
-        var setMediaMeta = function (song) {
-          if (!song) return;
+      // Media Session API —— 状态栏/锁屏/控制中心 + 微信悬浮窗标题，统一从当前歌同步
+      // 根因修复：以前 metadata 只在切歌 load 前写一次、sync 只同步状态不重申 metadata，
+      // document.title 从不更新（微信悬浮窗只显示「小源音乐」），系统便保留旧会话/别的 App 的歌。
+      var _metaKey = '';
+      var setMediaMeta = function (song, force) {
+        // 微信悬浮窗标题取 document.title，必须跟随当前歌
+        document.title = song && song.name ? (song.name + (song.artist ? ' - ' + song.artist : '') + ' | 小源音乐') : '小源音乐';
+        if (!('mediaSession' in navigator) || !song) return;
+        var key = (song.provider || song.source || 'netease') + ':' + (song.id || '') + '|' + (song.name || '') + '|' + (song.artist || '') + '|' + (song.pic || '');
+        var cur = navigator.mediaSession.metadata;
+        // 已是这首歌就不重复建 metadata（timeupdate 每秒调用，防闪烁）；不一致或强制才重申
+        if (!force && key === _metaKey && cur && cur.title === (song.name || '') && cur.artist === (song.artist || '')) return;
+        _metaKey = key;
+        try {
           navigator.mediaSession.metadata = new MediaMetadata({
             title: song.name || '',
             artist: song.artist || '',
             album: song.album || '小源音乐',
             artwork: song.pic ? [96, 192, 512].map(function (sz) { var u = imageUrl(song, sz); if (u.charAt(0) === '/') u = location.origin + u; return { src: u, sizes: sz + 'x' + sz, type: 'image/jpeg' }; }) : []
           });
-        };
+        } catch (_) {}
+      };
+      if ('mediaSession' in navigator) {
         navigator.mediaSession.setActionHandler('play', function () {
           markIntentPlay();
           audio.play().then(function () {
             state.playing = true;
             updatePlayButton();
+            syncMediaSession(true);
           }).catch(function () {});
         });
         navigator.mediaSession.setActionHandler('pause', function () {
@@ -1599,6 +1612,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
           audio.pause();
           state.playing = false;
           updatePlayButton();
+          syncMediaSession(true);
         });
         navigator.mediaSession.setActionHandler('previoustrack', function () {
           prev();
@@ -1617,17 +1631,21 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         });
         try { navigator.mediaSession.setActionHandler('seekbackward', function (details) {
           audio.currentTime = Math.max(0, audio.currentTime - (details.seekOffset || 10));
+          syncMediaSession();
         }); } catch (_) {}
         try { navigator.mediaSession.setActionHandler('seekforward', function (details) {
           if (Number.isFinite(audio.duration)) audio.currentTime = Math.min(audio.duration, audio.currentTime + (details.seekOffset || 10));
+          syncMediaSession();
         }); } catch (_) {}
-        try { navigator.mediaSession.setActionHandler('stop', function () { markUserPause(); audio.pause(); audio.currentTime = 0; syncMediaSession(); }); } catch (_) {}
+        try { navigator.mediaSession.setActionHandler('stop', function () { markUserPause(); audio.pause(); audio.currentTime = 0; syncMediaSession(true); }); } catch (_) {}
       }
 
-      // 播放状态变化时同步 Media Session
-      var syncMediaSession = function () {
+      // 播放状态变化时同步 Media Session：metadata/title/playbackState/position 一起对齐当前歌
+      var syncMediaSession = function (force) {
+        if (state.currentSong) setMediaMeta(state.currentSong, !!force);
+        else document.title = '小源音乐';
         if (!('mediaSession' in navigator)) return;
-        navigator.mediaSession.playbackState = audio.paused ? 'paused' : 'playing';
+        navigator.mediaSession.playbackState = !state.currentSong ? 'none' : (audio.paused ? 'paused' : 'playing');
         if (Number.isFinite(audio.duration) && audio.duration > 0) {
           try {
             navigator.mediaSession.setPositionState({
@@ -1891,7 +1909,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         updateCoverBg(song);
         $('nowCover').classList.remove('is-playing');
         $('likeBtn').classList.toggle('liked', isLiked(song));
-        if (typeof setMediaMeta === 'function') setMediaMeta(song);
+        setMediaMeta(song, true); syncMediaSession(true);
         addRecent(song);
 
         var streamUrl = API + '/api/stream?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || song.source || 'netease') + '&name=' + encodeURIComponent(song.name || '') + '&artist=' + encodeURIComponent(song.artist || '') + '&duration=' + encodeURIComponent(song.duration || '') + '&t=' + Date.now();
@@ -1921,7 +1939,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
             if (gen !== _playGen) return;
             _switching = false;
             state.playing = true;
-            updatePlayButton();
+            updatePlayButton(); syncMediaSession(true);
             if (retryCount === 0) toast('正在播放：' + song.name);
             // 更新列表中的播放/暂停按钮
             var prev = content.querySelector('.song.playing');
@@ -2026,7 +2044,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         _playGen++; _lastEndedGen = -1; markIntentPlay();
         try { audio.currentTime = 0; } catch (_) {}
         resetProgressUI();
-        audio.play().then(function () { state.playing = true; updatePlayButton(); })
+        audio.play().then(function () { state.playing = true; updatePlayButton(); syncMediaSession(true); })
           .catch(function () { playAt(state.queueIndex, { fromQueue: true }); });
       }
       // 手动下一首（按钮/状态栏/播放失败跳过）：任何模式都切到下一首，单曲循环不拦截
@@ -2770,7 +2788,8 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         }
         syncMediaSession();
       });
-      audio.addEventListener('play', function () { _switching = false; markIntentPlay(); state.playing = true; updatePlayButton(); syncMediaSession(); });
+      audio.addEventListener('play', function () { _switching = false; markIntentPlay(); state.playing = true; updatePlayButton(); syncMediaSession(true); });
+      audio.addEventListener('playing', function () { syncMediaSession(true); });
       audio.addEventListener('pause', function () {
         state.playing = false; updatePlayButton(); syncMediaSession(); saveResume();
         // 非用户主动、非切歌、非自然结束的暂停 = 系统打断（来电/微信/其他音频），自动续播
