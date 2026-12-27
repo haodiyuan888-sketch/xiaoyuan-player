@@ -76,7 +76,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2026.12.25.1';
+const APP_VERSION = '2026.12.27.1';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -1510,13 +1510,6 @@ async function handleApi(req, res, pathname, query) {
   return false;
 }
 
-// 压缩版背景视频以 base64 分片存仓库，启动时拼回内存（原 1.mp4 16MB 且 moov 在尾部，手机加载慢）
-let bgVideoBuffer = null;
-try {
-  const partsDir = path.join(ROOT, 'bg-parts');
-  const names = fs.readdirSync(partsDir).filter((n) => n.endsWith('.txt')).sort();
-  if (names.length) bgVideoBuffer = Buffer.from(names.map((n) => fs.readFileSync(path.join(partsDir, n), 'utf8')).join(''), 'base64');
-} catch {}
 
 // ========== HTTP 服务 ==========
 
@@ -1526,25 +1519,6 @@ http
     const parsed = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     const pathname = decodeURIComponent(parsed.pathname);
 
-    if (pathname === '/bg.mp4' && bgVideoBuffer) {
-      const total = bgVideoBuffer.length;
-      res.setHeader('Content-Type', 'video/mp4');
-      res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
-      res.setHeader('Accept-Ranges', 'bytes');
-      const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
-      if (m) {
-        let start = m[1] ? parseInt(m[1], 10) : 0;
-        let end = m[2] ? parseInt(m[2], 10) : total - 1;
-        if (start > end || start >= total) { res.writeHead(416, { 'Content-Range': `bytes */${total}` }); res.end(); return; }
-        end = Math.min(end, total - 1);
-        res.writeHead(206, { 'Content-Range': `bytes ${start}-${end}/${total}`, 'Content-Length': end - start + 1 });
-        res.end(bgVideoBuffer.subarray(start, end + 1));
-        return;
-      }
-      res.writeHead(200, { 'Content-Length': total });
-      res.end(bgVideoBuffer);
-      return;
-    }
     try {
       if (await handleApi(req, res, pathname, parsed.searchParams)) return;
     } catch (error) {
@@ -1560,7 +1534,6 @@ http
       '/icon-192.png': ['icon-192.png', 'image/png'],
       '/icon-512.png': ['icon-512.png', 'image/png'],
       '/icon.svg': ['icon.svg', 'image/svg+xml; charset=utf-8'],
-      '/1.mp4': ['1.mp4', 'video/mp4'],
     };
     if (staticMap[pathname]) {
       const [fileName, contentType] = staticMap[pathname];
