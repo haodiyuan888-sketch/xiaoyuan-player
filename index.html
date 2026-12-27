@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.27.28">
+  <meta name="xy-version" content="2026.12.27.29">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#ef7aa5">
   <meta name="mobile-web-app-capable" content="yes">
@@ -1609,7 +1609,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
       window.addEventListener('focus', function () { resumeIfInterrupted(); });
       window.addEventListener('online', function () { resumeIfInterrupted(); });
       // 看门狗：通话结束/音频焦点恢复后 5 秒内自动续播（用户主动暂停不续）
-      setInterval(function () { resumeIfInterrupted(); }, 5000);
+      setInterval(function () { resumeIfInterrupted(); if (_intentPlaying && !_userPaused && audio.src && !audio.paused) saveResume(); }, 5000);
       // 音频保活 v26：播放中定期轻触 currentTime 并同步 Media Session position，
       // 让系统持续把本页当活跃媒体会话；若已被系统暂停则立即走续播阶梯。
       setInterval(function () {
@@ -1769,9 +1769,16 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         try { localStorage.setItem(key, JSON.stringify(value)); } catch (err) {}
       }
 
+      var _lastResumeSave = 0;
       function saveResume() {
         if (!state.currentSong) return;
-        save('xym_resume', { song: state.currentSong, time: audio.currentTime || 0, quality: state.quality, queue: (state.queue || []).slice(0, 100), queueIndex: state.queueIndex });
+        _lastResumeSave = Date.now();
+        // 后台进程被杀时 pagehide/beforeunload 不一定触发，靠定期保存（timeupdate 节流+看门狗）；
+        // 保存时长/模式/播放意图，重进页面才能恢复进度显示并判断是否自动续播。
+        // audio 无 src（恢复待播状态）时用保存的进度，绝不把进度覆盖成 0。
+        var t = audio.src ? (audio.currentTime || 0) : (state._resumeTime || audio.currentTime || 0);
+        var d = (audio.duration && isFinite(audio.duration) && audio.duration > 0) ? audio.duration : (state._resumeDuration || (state.currentSong && state.currentSong.duration) || 0);
+        save('xym_resume', { song: state.currentSong, time: t, duration: d, quality: state.quality, queue: (state.queue || []).slice(0, 100), queueIndex: state.queueIndex, mode: state.playMode, intentPlaying: !!(_intentPlaying && !_userPaused), userPaused: !!_userPaused, savedAt: Date.now() });
       }
 
       function load(key) {
@@ -1918,6 +1925,17 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
       function resetProgressUI() {
         $('curTime').textContent = '00:00'; $('lyricCurTime').textContent = '00:00';
         $('seek').value = 0; $('lyricSeek').value = 0;
+        $('durTime').textContent = '00:00'; $('lyricDurTime').textContent = '00:00';
+      }
+      // 恢复显示：audio 还没加载（deferLoad）时用保存的进度/时长填 UI，
+      // 旧版只恢复歌名、audio.src 为空，进度和时长都是 00:00，看起来像坏了。
+      function showResumeProgress() {
+        var t = state._resumeTime || 0;
+        var d = state._resumeDuration || (state.currentSong && state.currentSong.duration) || 0;
+        $('curTime').textContent = formatTime(t); $('lyricCurTime').textContent = formatTime(t);
+        $('durTime').textContent = formatTime(d); $('lyricDurTime').textContent = formatTime(d);
+        var v = d > 0 ? Math.round(Math.min(t, d) / d * 100) : 0;
+        $('seek').value = v; $('lyricSeek').value = v;
       }
       var _prefetchedKey = '';
       // v28 回退双缓冲第二音频元素（v26 引入）：与主音频抢焦点/媒体会话；
@@ -1970,9 +1988,10 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         addRecent(song);
 
         if (options.autoplay !== false && !document.hidden) toast('正在加载：' + song.name);
-        var streamUrl = (API + '/api/stream?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || song.source || 'netease') + '&name=' + encodeURIComponent(song.name || '') + '&artist=' + encodeURIComponent(song.artist || '') + '&duration=' + encodeURIComponent(song.duration || '') + '&t=' + Date.now());
+        var streamUrl = (API + '/api/stream?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || song.source || 'netease') + '&name=' + encodeURIComponent(song.name || '') + '&artist=' + encodeURIComponent(song.artist || '') + '&duration=' + encodeURIComponent(song.duration || '') + (options.resume ? '&fresh=1' : '') + '&t=' + Date.now());
         audio.pause();
-        if (options.deferLoad) { _switching = false; return; }
+        if (options.resume) showResumeProgress();
+        if (options.deferLoad) { _switching = false; state.playing = false; updatePlayButton(); return; }
         if (!options.resume) resetProgressUI();
         audio.src = streamUrl;
         try { audio.load(); } catch (_) {}
@@ -1987,7 +2006,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
             resetProgressUI();
           });
         }
-        if (state._resumeTime > 0) { var rt = state._resumeTime; state._resumeTime = 0; audio.addEventListener('loadedmetadata', function seekResume() { audio.removeEventListener('loadedmetadata', seekResume); try { audio.currentTime = Math.min(rt, audio.duration || rt); } catch (_) {} }); }
+        if (state._resumeTime > 0) { var rt = state._resumeTime; audio.addEventListener('loadedmetadata', function seekResume() { audio.removeEventListener('loadedmetadata', seekResume); if (gen !== _playGen) return; try { audio.currentTime = Math.min(rt, audio.duration || rt); } catch (_) {} state._resumeTime = 0; $('curTime').textContent = formatTime(audio.currentTime); $('lyricCurTime').textContent = formatTime(audio.currentTime); if (audio.duration && isFinite(audio.duration)) { $('durTime').textContent = formatTime(audio.duration); $('lyricDurTime').textContent = formatTime(audio.duration); $('seek').value = Math.round(audio.currentTime / audio.duration * 100); $('lyricSeek').value = $('seek').value; } }); }
         applyPlayMode();
         var retryCount = 0;
         function tryPlay() {
@@ -2693,7 +2712,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         if (['list','single','random'].indexOf(mode) < 0) mode = 'list';
         state.playMode = mode;
         save('xym_mode', state.playMode);
-        applyPlayMode();
+        applyPlayMode(); saveResume();
         // 更新按钮图标和样式
         $('modeIcon').innerHTML = modeSvgs[mode];
         $('modeBtn').classList.remove('single-mode', 'random-mode');
@@ -2808,7 +2827,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
 
       // 进度条拖动：拖动中歌词标亮/滚动/时间实时跟随预览，松手 seek 后三者一致
       function seekPreview(input) {
-        var d = audio.duration;
+        var d = (audio.duration && isFinite(audio.duration) && audio.duration > 0) ? audio.duration : (state._resumeDuration || 0);
         if (!d || isNaN(d) || !isFinite(d) || d <= 0) return;
         var t = d * Number(input.value) / 100;
         state._seekPreviewTime = t;
@@ -2819,13 +2838,14 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         updateLyricHighlight(t);
       }
       function seekCommit(input) {
-        var d = audio.duration;
+        var d = (audio.duration && isFinite(audio.duration) && audio.duration > 0) ? audio.duration : (state._resumeDuration || 0);
         state._seekPreviewTime = null;
         if (!d || isNaN(d) || !isFinite(d) || d <= 0) return;
         var t = d * Number(input.value) / 100;
         state._userSeekedGen = _playGen;
         state._lyricUserScroll = 0;
-        try { audio.currentTime = t; } catch (_) {}
+        if (!audio.src) { state._resumeTime = t; saveResume(); }
+        else try { audio.currentTime = t; } catch (_) {}
         $('curTime').textContent = formatTime(t);
         $('lyricCurTime').textContent = formatTime(t);
         updateLyricHighlight(t);
@@ -2835,6 +2855,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
       $('lyricSeek').addEventListener('input', function () { seekPreview(this); });
       $('lyricSeek').addEventListener('change', function () { seekCommit(this); });
       audio.addEventListener('timeupdate', function () {
+        if (Date.now() - _lastResumeSave > 5000 && !audio.paused) saveResume();
         if (state._seekPreviewTime != null) { syncMediaSession(); return; }
         $('curTime').textContent = formatTime(audio.currentTime);
         syncMediaSession();
@@ -2866,7 +2887,11 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
       audio.addEventListener('loadedmetadata', function () {
         if (audio.duration && !isNaN(audio.duration) && isFinite(audio.duration)) {
           $('durTime').textContent = formatTime(audio.duration);
+          $('lyricDurTime').textContent = formatTime(audio.duration);
+          state._resumeDuration = audio.duration;
         }
+        $('curTime').textContent = formatTime(audio.currentTime || state._resumeTime || 0);
+        $('lyricCurTime').textContent = $('curTime').textContent;
         syncMediaSession();
       });
       audio.addEventListener('play', function () { _switching = false; markIntentPlay(); state.playing = true; updatePlayButton(); syncMediaSession(true); });
@@ -2947,14 +2972,34 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         if (!resume || !resume.song || !resume.song.id) return;
         if (resume.quality) state.quality = resume.quality;
         state._resumeTime = Number(resume.time) || 0;
+        state._resumeDuration = Number(resume.duration) || Number(resume.song.duration) || 0;
+        if (state._resumeDuration > 0 && state._resumeTime >= state._resumeDuration) state._resumeTime = 0;
+        if (['list','single','random'].indexOf(resume.mode) >= 0) {
+          state.playMode = resume.mode; save('xym_mode', state.playMode);
+          $('modeIcon').innerHTML = modeSvgs[state.playMode];
+          $('modeBtn').classList.toggle('single-mode', state.playMode === 'single');
+          $('modeBtn').classList.toggle('random-mode', state.playMode === 'random');
+          $('modePopover').querySelectorAll('.mode-option').forEach(function (o) { o.classList.toggle('active', o.dataset.mode === state.playMode); });
+        }
+        var wasPlaying = resume.intentPlaying === true && !resume.userPaused;
+        var idx = 0;
         if (Array.isArray(resume.queue) && resume.queue.length > 1) {
           state.queue = resume.queue;
           state.songs = resume.queue;
-          playAt(Math.min(Math.max(0, resume.queueIndex || 0), resume.queue.length - 1), { fromQueue: true, autoplay: false, deferLoad: true });
+          idx = Math.min(Math.max(0, resume.queueIndex || 0), resume.queue.length - 1);
+          if (!resume.queue[idx] || String(resume.queue[idx].id) !== String(resume.song.id)) {
+            var found = resume.queue.findIndex(function (q) { return q && String(q.id) === String(resume.song.id); });
+            if (found >= 0) idx = found;
+          }
         } else {
           state.songs = [resume.song];
-          playAt(0, { autoplay: false, deferLoad: true });
+          state.queue = [resume.song];
         }
+        // 必须带 resume:true，否则 playAt 会把刚恢复的 _resumeTime 清零（旧版主根因）。
+        // 此前在播：直接取 fresh 链 seek 到保存进度尝试自动续播，浏览器不允许时保持播放意图走续播阶梯；
+        // 此前已暂停：待播状态显示保存的进度/时长，点播放从原位置续播。
+        if (wasPlaying) playAt(idx, { fromQueue: true, resume: true });
+        else playAt(idx, { fromQueue: true, autoplay: false, deferLoad: true, resume: true });
       }
 
       // 初始化播放模式
