@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.27.18">
+  <meta name="xy-version" content="2026.12.27.19">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#090909">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1335,6 +1335,14 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
       .controls #likeBtn{display:none}
       .controls #lyricBtn{display:inline-flex!important}
     }
+
+    /* ===== v2026.12.27.19 迷你播放器遮挡修复：--nav-h 全局定义，播放器完整在底栏上方 ===== */
+    :root{--nav-h:58px;--player-h:92px}
+    .bottom-nav{height:calc(var(--nav-h) + env(safe-area-inset-bottom,0px));z-index:60}
+    .player{bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px));z-index:55;padding-bottom:8px}
+    body{padding-bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 16px)}
+    .mode-popover{bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 8px)}
+    .xy-top{bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 16px)}
 </style>
 </head>
 <body>
@@ -2292,6 +2300,46 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         state._lyricRaf = requestAnimationFrame(lyricSyncLoop);
       }
 
+
+      // ===== v2026.12.27.19 微信返回拦截：返回先关当前层，不直接退出网页；悬浮窗/后台不主动暂停 =====
+      var _layerStack = [];
+      var _lastBackAt = 0;
+      var _suppressPop = false;
+      function pushLayer(name) {
+        try { history.pushState({ xyLayer: name }, '', location.href); _layerStack.push(name); } catch (_) {}
+      }
+      function popLayer(name) {
+        // 主动关闭（点×）时同步退掉历史记录，避免下一次返回无反应
+        if (_layerStack.length && _layerStack[_layerStack.length - 1] === name) {
+          _layerStack.pop();
+          _suppressPop = true;
+          try { history.back(); } catch (_) { _suppressPop = false; }
+        }
+      }
+      try { history.replaceState({ xyLayer: 'root' }, '', location.href); } catch (_) {}
+      window.addEventListener('popstate', function () {
+        if (_suppressPop) { _suppressPop = false; return; }
+        // 1) 播放页/歌词页开着：先关它，音乐继续播
+        if ($('lyricOverlay').classList.contains('show')) {
+          _layerStack = _layerStack.filter(function (n) { return n !== 'lyric'; });
+          hideLyric(); resumeIfInterrupted(); return;
+        }
+        // 2) 详情页（歌单/歌手/专辑/搜索结果等工作区）：回当前页签
+        if (!$('workspacePanel').hidden) {
+          _layerStack = _layerStack.filter(function (n) { return n !== 'workspace'; });
+          switchTab(state.currentPage === 'home' ? 'discover' : state.currentPage);
+          resumeIfInterrupted(); return;
+        }
+        // 3) 不在发现页：先回发现页
+        if (state.currentPage !== 'home') { switchTab('discover'); resumeIfInterrupted(); return; }
+        // 4) 已在首页：第一次返回只提示并守住页面（微信悬浮窗继续播），2秒内再按才真退出
+        var now = Date.now();
+        if (now - _lastBackAt < 2000) { _lastBackAt = 0; try { history.back(); } catch (_) {} return; }
+        _lastBackAt = now;
+        try { history.pushState({ xyLayer: 'root' }, '', location.href); } catch (_) {}
+        toast('音乐继续播放，再按一次返回退出');
+        resumeIfInterrupted();
+      });
       function showLyric() {
         var song = state.currentSong;
         if (!song) {
@@ -2307,6 +2355,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         $('lyricBody').textContent = '加载中...';
         $('lyricLike').classList.toggle('liked', isLiked(song));
         updateLyricPlayBtn();
+        if (!$('lyricOverlay').classList.contains('show')) pushLayer('lyric');
         $('lyricOverlay').classList.add('show'); document.body.classList.add('lyric-open');
         updateCoverBg(state.currentSong);
         document.body.style.overflow = 'hidden';
@@ -2555,7 +2604,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         if (state.view === 'favorite') renderSongs(state.favorite, '我的收藏');
       });
       $('lyricBtn').addEventListener('click', showLyric);
-      $('lyricClose').addEventListener('click', hideLyric);
+      $('lyricClose').addEventListener('click', function () { hideLyric(); popLayer('lyric'); });
       // 点歌词行跳到该行播放；点空白回到唱片；滑动选段刚结束不误触发
       bindLyricTouch();
       $('lyricBody').addEventListener('click', function (e) {
@@ -2936,6 +2985,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
       var _wsSeq=0;
       function showWorkspace(html){
         _wsSeq++;
+        if ($('workspacePanel').hidden) pushLayer('workspace');
         $('discover').style.display='none'; $('subtabs').style.display='none';
         content.style.display='none'; $('workspacePanel').hidden=false;
         $('workspacePanel').innerHTML=html; window.scrollTo(0,0);
