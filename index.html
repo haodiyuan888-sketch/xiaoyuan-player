@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.27.27">
+  <meta name="xy-version" content="2026.12.27.28">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#ef7aa5">
   <meta name="mobile-web-app-capable" content="yes">
@@ -1544,42 +1544,11 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
       var _lastEndedGen = -1;       // ended/兜底只处理一次，防跳两首
       var _resumeTimers = [];
       var _resumeLadderActive = false; // 阶梯重试进行中，看门狗不许清掉重排（旧版每5秒清一次，8秒那档永远轮不到）
-      function markUserPause() { _userPaused = true; _intentPlaying = false; stopKeepAlive(); releaseWakeLock(); }
-      function markIntentPlay() { _userPaused = false; _intentPlaying = true; startKeepAlive(); acquireWakeLock(); }
-      // ===== 息屏/后台最终版 v2026.12.27.27（借鉴 GitHub 开源思路，自写实现）=====
-      // 参考：kaheichanturtle/MediaTick（静音音频循环保活媒体会话）、
-      // richtr/NoSleep.js（Wake Lock 优先）、FxllenCode/radio-scout 研究
-      // （单 audio 元素持续 playing、Media Session、audioSession=playback）。
-      // 原理：主音频播歌时系统本就保活；切歌间隙/被系统暂停时若音频会话
-      // 完全静默，安卓/微信约数十秒后冻结页面 JS，连播与续播代码都跑不了。
-      // 静音保活轨在播放意图期间持续循环，桥接间隙、保住媒体会话；
-      // 用户主动暂停立即停保活（不耗电、不占会话）。音量极低近乎无声，
-      // 但仍是真实音频流（muted 会被系统判定为无音频而冻结）。
-      var _keepAudio = null;
-      function silentWavUrl() {
-        var sr = 8000, n = sr, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
-        function wstr(o, t) { for (var i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); }
-        wstr(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); wstr(8, 'WAVEfmt ');
-        v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-        v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true);
-        v.setUint16(34, 16, true); wstr(36, 'data'); v.setUint32(40, n * 2, true);
-        for (var i = 0; i < n; i++) v.setInt16(44 + i * 2, 1, true); // 近乎静音的极小采样
-        return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
-      }
-      function startKeepAlive() {
-        try {
-          if (!_keepAudio) {
-            _keepAudio = new Audio();
-            _keepAudio.loop = true; _keepAudio.preload = 'auto'; _keepAudio.volume = 0.001;
-            _keepAudio.setAttribute('playsinline', ''); _keepAudio.setAttribute('x5-playsinline', '');
-            _keepAudio.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:0;bottom:0;';
-            _keepAudio.src = silentWavUrl();
-            document.body.appendChild(_keepAudio);
-          }
-          if (_keepAudio.paused) _keepAudio.play().catch(function () {});
-        } catch (_) {}
-      }
-      function stopKeepAlive() { try { if (_keepAudio && !_keepAudio.paused) _keepAudio.pause(); } catch (_) {} }
+      function markUserPause() { _userPaused = true; _intentPlaying = false; releaseWakeLock(); }
+      function markIntentPlay() { _userPaused = false; _intentPlaying = true; acquireWakeLock(); }
+      // v28 回退静音保活轨：微信 X5/安卓同一页面多音频元素会抢音频焦点，
+      // v27 静音轨与主音频互相暂停（看门狗重启保活→主音频被停→阶梯续播→保活被停），
+      // 正是以前单 audio 能后台播、加保活后反而中断的原因。恢复单 audio 元素。
       // Wake Lock：亮屏播放时防自动息屏打断（NoSleep.js 思路）；息屏后系统自动释放，
       // 回前台重新获取。注意它只能防自动息屏，不能阻止手动息屏/微信冻结。
       var _wakeLock = null;
@@ -1629,7 +1598,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         if (document.hidden) {
           saveResume();
         } else {
-          unlockAudio(); syncMediaSession(); if (_intentPlaying && !_userPaused) { startKeepAlive(); acquireWakeLock(); } resumeIfInterrupted();
+          unlockAudio(); syncMediaSession(); if (_intentPlaying && !_userPaused) { acquireWakeLock(); } resumeIfInterrupted();
         }
       });
       window.addEventListener('pagehide', function () { saveResume(); });
@@ -1647,7 +1616,6 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         if (!_intentPlaying || _userPaused || !audio.src || audio.ended) return;
         var _t = audio.currentTime;
         syncMediaSession();
-        if (_keepAudio && _keepAudio.paused) startKeepAlive();
         if (audio.paused) resumeIfInterrupted();
       }, 4000);
 
@@ -1952,7 +1920,8 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         $('seek').value = 0; $('lyricSeek').value = 0;
       }
       var _prefetchedKey = '';
-      var _nextAudio = null, _nextAudioKey = ''; // 双缓冲预加载下一首 v26
+      // v28 回退双缓冲第二音频元素（v26 引入）：与主音频抢焦点/媒体会话；
+      // 下一首只做服务端取链预取+歌词/封面预取，不再建第二个 audio。
       function prefetchNext(gen) {
         if (!state.queue.length || !state.currentSong) return;
         var n = state.queue[pickNextIndex(state.playMode === 'single' ? 'list' : state.playMode, state.queueIndex, state.queue.length, true)];
@@ -1962,13 +1931,6 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         _prefetchedKey = key;
         loadLyric(n);
         fetch(API+'/api/prefetch?id='+encodeURIComponent(n.id)+'&quality='+state.quality+'&provider='+encodeURIComponent(n.provider||n.source||'netease')+'&name='+encodeURIComponent(n.name||'')+'&artist='+encodeURIComponent(n.artist||'')+'&duration='+encodeURIComponent(n.duration||'')).catch(function(){});
-        // 双缓冲 v26：第二音频元素提前加载下一首，后台切歌不依赖取链时序
-        try {
-          if (!_nextAudio) { _nextAudio = new Audio(); _nextAudio.preload = 'auto'; _nextAudio.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:0;bottom:0;'; document.body.appendChild(_nextAudio); }
-          _nextAudioKey = String(n.id);
-          _nextAudio.src = API + '/api/stream?id=' + encodeURIComponent(n.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(n.provider || n.source || 'netease') + '&name=' + encodeURIComponent(n.name || '') + '&artist=' + encodeURIComponent(n.artist || '') + '&duration=' + encodeURIComponent(n.duration || '') + '&t=' + Date.now();
-          _nextAudio.load();
-        } catch (_) {}
         if (n.pic) { var im = new Image(); im.src = imageUrl(n, 160); }
       }
       function playAt(index, options) {
@@ -2008,7 +1970,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         addRecent(song);
 
         if (options.autoplay !== false && !document.hidden) toast('正在加载：' + song.name);
-        var streamUrl = (_nextAudio && _nextAudioKey === String(song.id) && _nextAudio.src) ? _nextAudio.src : (API + '/api/stream?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || song.source || 'netease') + '&name=' + encodeURIComponent(song.name || '') + '&artist=' + encodeURIComponent(song.artist || '') + '&duration=' + encodeURIComponent(song.duration || '') + '&t=' + Date.now());
+        var streamUrl = (API + '/api/stream?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || song.source || 'netease') + '&name=' + encodeURIComponent(song.name || '') + '&artist=' + encodeURIComponent(song.artist || '') + '&duration=' + encodeURIComponent(song.duration || '') + '&t=' + Date.now());
         audio.pause();
         if (options.deferLoad) { _switching = false; return; }
         if (!options.resume) resetProgressUI();
