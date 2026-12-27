@@ -76,7 +76,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2026.12.27.16';
+const APP_VERSION = '2026.12.27.17';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -1436,6 +1436,18 @@ async function handleApi(req, res, pathname, query) {
   }
 
 
+  // 预取下一首播放链接：只填服务端取链缓存，不下发音频，切歌时 /api/stream 命中缓存秒回 302
+  if (pathname === '/api/prefetch') {
+    const songId = String(query.get('id') || '').trim();
+    let quality = String(query.get('quality') || '740');
+    if (quality === '999') quality = '740';
+    if (!songId) { writeJson(res, 400, { ok: false }); return true; }
+    resolvePlayUrl(songId, quality, query.get('name') || '', query.get('artist') || '', query.get('duration') || '', clientIpOf(req))
+      .then((u) => writeJson(res, 200, { ok: !!u }))
+      .catch(() => writeJson(res, 200, { ok: false }));
+    return true;
+  }
+
   // 流媒体
   if (pathname === '/api/stream') {
     const songId = String(query.get('id') || '').trim();
@@ -1671,15 +1683,6 @@ http
       return;
     }
 
-    if (pathname === '/wallpaper.jpg') {
-      // 陶瓷花壁纸：base64 文本随仓库推送（snapshot 只推文本），服务端解码后长缓存
-      try {
-        if (!global.__wallpaperBuf) global.__wallpaperBuf = Buffer.from(fs.readFileSync(path.join(ROOT, 'wallpaper.b64.txt'), 'utf8'), 'base64');
-        res.writeHead(200, { ...CORS, 'Content-Type': 'image/jpeg', 'Content-Length': global.__wallpaperBuf.length, 'Cache-Control': 'public, max-age=604800, immutable' });
-        res.end(global.__wallpaperBuf);
-      } catch { writeJson(res, 404, { error: '壁纸不存在' }); }
-      return;
-    }
     const staticMap = {
       '/': ['index.html', 'text/html; charset=utf-8'],
       '/index.html': ['index.html', 'text/html; charset=utf-8'],

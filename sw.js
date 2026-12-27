@@ -1,6 +1,6 @@
 // 小源音乐 Service Worker：Stale-While-Revalidate + 防错缓
-const CACHE_NAME = 'xiaoyuan-player-2026.12.27.16';
-const ASSETS = ['/', '/index.html', '/manifest.json', '/icon-192.png', '/icon-512.png', '/icon.svg', '/wallpaper.jpg'];
+const CACHE_NAME = 'xiaoyuan-player-2026.12.27.17';
+const ASSETS = ['/', '/index.html', '/manifest.json', '/icon-192.png', '/icon-512.png', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
