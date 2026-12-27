@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.27.20">
+  <meta name="xy-version" content="2026.12.27.21">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#090909">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1347,6 +1347,14 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
     body{padding-bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 16px)}
     .mode-popover{bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 8px)}
     .xy-top{bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 16px)}
+
+    /* ===== v2026.12.27.21 底部留白修复：播放器实际高度预留足、底栏不透内容 ===== */
+    :root{--nav-h:58px;--player-h:116px}
+    body{padding-bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 28px)!important}
+    .app{padding-bottom:28px}
+    .bottom-nav{background:#fff!important;z-index:60}
+    .player{background:#fff!important;z-index:55;bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px))}
+    @media (prefers-color-scheme:dark){.bottom-nav{background:#241a20!important}.player{background:#241a20!important}}
 </style>
 </head>
 <body>
