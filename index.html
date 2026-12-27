@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.27.11">
+  <meta name="xy-version" content="2026.12.27.12">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#090909">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2708,7 +2708,14 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
       // ===== 网易云式页面：发现 / 歌单 / 我的 / 搜索 / 详情 =====
       function fmtCount(n){ n=Number(n||0); if(n>=1e8) return (n/1e8).toFixed(1)+'亿'; if(n>=1e4) return (n/1e4).toFixed(1)+'万'; return String(n); }
       function picUrl(pic,size){ return proxyImg(pic,size); }
-      function plCard(pl){ return '<button class="pl-card" data-pl-id="'+pl.id+'" type="button"><span class="pl-pic"><img class="cover" src="'+picUrl(pl.pic,240)+'" alt="" decoding="async" referrerpolicy="no-referrer">'+(pl.playCount?'<span class="pl-plays">▶ '+fmtCount(pl.playCount)+'</span>':'')+(pl.chart?'<span class="pl-chart-badge">'+escapeHtml(pl.name)+'</span>':'')+'</span><p>'+escapeHtml(pl.name)+'</p></button>'; }
+      // 从一池歌曲封面里随机选一张（每次打开不同，不单一）；list 可为图片地址数组或歌曲数组
+      function randomPic(list,fallback){
+        var pool=[];
+        (list||[]).forEach(function(x){ var u=(typeof x==='string')?x:(x&&x.pic); if(u&&pool.indexOf(u)<0) pool.push(u); });
+        if(!pool.length) return fallback||'';
+        return pool[Math.floor(Math.random()*pool.length)];
+      }
+      function plCard(pl){ return '<button class="pl-card" data-pl-id="'+pl.id+'" type="button"><span class="pl-pic"><img class="cover" src="'+picUrl(randomPic(pl.covers,pl.pic),240)+'" alt="" decoding="async" referrerpolicy="no-referrer">'+(pl.playCount?'<span class="pl-plays">▶ '+fmtCount(pl.playCount)+'</span>':'')+(pl.chart?'<span class="pl-chart-badge">'+escapeHtml(pl.name)+'</span>':'')+'</span><p>'+escapeHtml(pl.name)+'</p></button>'; }
       function miniSong(song,idx,listName){ return '<button class="mini-song" data-mini="'+listName+'" data-idx="'+idx+'" data-id="'+song.id+'" type="button"><img src="'+imageUrl(song,100)+'" alt="" loading="lazy"><span><b>'+escapeHtml(song.name||'')+'</b><small>'+escapeHtml(song.artist||'')+'</small></span></button>'; }
       var discoverDataCache=null;
       function renderDiscover(){
@@ -2816,7 +2823,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         myPlaylists().forEach(function(x){ if(String(x.id)===String(id)) pl=x; });
         if(!pl){ toast('歌单不存在了'); renderMine(); return; }
         var songs=pl.songs||[];
-        var head='<div class="detail-head"><img class="cover" src="'+picUrl(pl.pic,400)+'" alt=""><div><h2>'+escapeHtml(pl.name)+'</h2><p>'+songs.length+' 首</p></div></div>';
+        var head='<div class="detail-head"><img class="cover" src="'+picUrl(randomPic(songs,pl.pic),400)+'" alt=""><div><h2>'+escapeHtml(pl.name)+'</h2><p>'+songs.length+' 首</p></div></div>';
         detailPage(head,songs,'<button class="btn-grey" id="wsDelPl" type="button">删除歌单</button>',{
           deletable:true,
           onDelete:function(idx){
@@ -2845,9 +2852,11 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         fetchJsonRetry(API+'/api/playlist-detail?id='+encodeURIComponent(id)).then(function(d){
           if(seq!==_wsSeq) return;
           var pl=d.playlist||{};
-          var head='<div class="detail-head"><img class="cover" src="'+picUrl(pl.pic,400)+'" alt=""><div><h2>'+escapeHtml(pl.name||'歌单')+'</h2><p>'
+          var headPic=randomPic(pl.covers&&pl.covers.length?pl.covers:d.songs,pl.pic);
+          var head='<div class="detail-head"><img class="cover" src="'+picUrl(headPic,400)+'" alt=""><div><h2>'+escapeHtml(pl.name||'歌单')+'</h2><p>'
             +escapeHtml(pl.creator||'')+(pl.playCount?' · 播放 '+fmtCount(pl.playCount):'')+' · '+(pl.trackCount||d.songs.length)+' 首</p><p>'+escapeHtml(pl.description||'')+'</p></div></div>';
           var collected=myPlaylists().some(function(x){return String(x.id)===String(pl.id);});
+          if(collected&&headPic){ var _all=myPlaylists(); var _chg=false; _all.forEach(function(x){ if(String(x.id)===String(pl.id)&&x.pic!==headPic){ x.pic=headPic; _chg=true; } }); if(_chg) save('xym_myplaylists',_all); }
           detailPage(head,d.songs,'<button class="btn-grey" id="wsCollect" type="button">'+(collected?'取消收藏':'收藏歌单')+'</button>');
           var c=$('wsCollect');
           if(c) c.addEventListener('click',function(){
@@ -2856,7 +2865,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
               return;
             }
             var mine=myPlaylists();
-            mine.unshift({id:String(pl.id),name:pl.name,pic:pl.pic,online:true});
+            mine.unshift({id:String(pl.id),name:pl.name,pic:headPic,online:true});
             save('xym_myplaylists',mine); toast('歌单已收藏到「我的」');
             c.textContent='取消收藏';
           });
@@ -2868,7 +2877,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         fetchJsonRetry(API+'/api/artist?id='+encodeURIComponent(id)).then(function(d){
           if(seq!==_wsSeq) return;
           var a=d.artist||{};
-          var head='<div class="detail-head"><img class="cover" src="'+picUrl(a.pic,400)+'" alt="" style="border-radius:50%"><div><h2>'+escapeHtml(a.name||'歌手')+'</h2><p>'
+          var head='<div class="detail-head"><img class="cover" src="'+picUrl(a.pic||randomPic(d.covers&&d.covers.length?d.covers:d.songs,''),400)+'" alt="" style="border-radius:50%"><div><h2>'+escapeHtml(a.name||'歌手')+'</h2><p>'
             +(a.musicSize?a.musicSize+' 首歌曲 · ':'')+(a.albumSize?a.albumSize+' 张专辑':'')+'</p><p>'+escapeHtml(a.briefDesc||'')+'</p></div></div>'
             +'<div class="disc-sec-head"><h2>热门歌曲</h2></div>';
           detailPage(head,d.songs);
@@ -2880,7 +2889,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         fetchJsonRetry(API+'/api/album?id='+encodeURIComponent(id)).then(function(d){
           if(seq!==_wsSeq) return;
           var a=d.album||{};
-          var head='<div class="detail-head"><img class="cover" src="'+picUrl(a.pic,400)+'" alt=""><div><h2>'+escapeHtml(a.name||'专辑')+'</h2><p>'
+          var head='<div class="detail-head"><img class="cover" src="'+picUrl(a.pic||randomPic(d.covers&&d.covers.length?d.covers:d.songs,''),400)+'" alt=""><div><h2>'+escapeHtml(a.name||'专辑')+'</h2><p>'
             +escapeHtml(a.artist||'')+(a.publishTime?' · '+new Date(a.publishTime).getFullYear():'')+'</p><p>'+escapeHtml(a.description||'')+'</p></div></div>';
           detailPage(head,d.songs);
         }).catch(function(){ showWorkspace('<div class="empty"><strong>专辑加载失败</strong></div>'); });
@@ -2894,7 +2903,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
           html+='<div class="disc-sec-head"><h2>我收藏的歌单</h2></div><div class="hscroll">'
             +mine.map(function(pl){
               var card=pl.online?plCard({id:pl.id,name:pl.name,pic:pl.pic,playCount:0})
-                :'<button class="pl-card" data-local-pl="'+pl.id+'" type="button"><span class="pl-pic"><img class="cover" src="'+picUrl(pl.pic,240)+'" alt="" decoding="async" referrerpolicy="no-referrer"></span><p>'+escapeHtml(pl.name)+'</p></button>';
+                :'<button class="pl-card" data-local-pl="'+pl.id+'" type="button"><span class="pl-pic"><img class="cover" src="'+picUrl(randomPic(pl.songs,pl.pic),240)+'" alt="" decoding="async" referrerpolicy="no-referrer"></span><p>'+escapeHtml(pl.name)+'</p></button>';
               return '<span class="pl-wrap">'+card+'<button class="pl-del" data-delpl="'+pl.id+'" type="button" title="删除歌单">×</button></span>';
             }).join('')+'</div>';
         }
@@ -2921,7 +2930,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
           +'<button class="btn-grey" id="myAddCur" type="button">把当前歌曲加入歌单</button></div>';
         if(mine.length){
           html+='<div class="disc-sec-head"><h2>我的歌单</h2></div>'+mine.map(function(pl,i){
-            return '<div class="hot-row" data-mypl="'+i+'"><img class="cover" src="'+picUrl(pl.pic,100)+'" alt="" style="width:46px;height:46px;border-radius:8px;object-fit:cover"><span>'+escapeHtml(pl.name)+'</span><small>'+(pl.online?'收藏的歌单':((pl.songs||[]).length+' 首'))+'</small><button class="row-del" data-delpl="'+pl.id+'" type="button">删除</button></div>';
+            return '<div class="hot-row" data-mypl="'+i+'"><img class="cover" src="'+picUrl(randomPic(pl.songs,pl.pic),100)+'" alt="" style="width:46px;height:46px;border-radius:8px;object-fit:cover"><span>'+escapeHtml(pl.name)+'</span><small>'+(pl.online?'收藏的歌单':((pl.songs||[]).length+' 首'))+'</small><button class="row-del" data-delpl="'+pl.id+'" type="button">删除</button></div>';
           }).join('');
         }
         if(state.favorite.length){

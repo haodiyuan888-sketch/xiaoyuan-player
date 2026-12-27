@@ -76,7 +76,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2026.12.27.11';
+const APP_VERSION = '2026.12.27.12';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -1170,11 +1170,13 @@ async function toplistFirstCover(id) {
   const hit = topCoverCache.get(id);
   if (hit && Date.now() - hit.time < 30 * 60 * 1000) return hit.data;
   try {
-    const data = await neJson('https://music.163.com/api/v6/playlist/detail?id=' + encodeURIComponent(id) + '&n=1');
-    const track = data && data.playlist && (data.playlist.tracks || [])[0];
-    const pic = fixHttpUrl((track && track.al && track.al.picUrl) || '');
+    const data = await neJson('https://music.163.com/api/v6/playlist/detail?id=' + encodeURIComponent(id) + '&n=12');
+    const tracks = (data && data.playlist && data.playlist.tracks) || [];
+    const track = tracks[0];
+    const covers = [...new Set(tracks.map((x) => fixHttpUrl((x && x.al && x.al.picUrl) || '')).filter(Boolean))];
+    const pic = covers[0] || '';
     if (!pic) return null;
-    const out = { pic, topSong: String((track && track.name) || '') };
+    const out = { pic, covers, topSong: String((track && track.name) || '') };
     if (topCoverCache.size > 50) topCoverCache.delete(topCoverCache.keys().next().value);
     topCoverCache.set(id, { time: Date.now(), data: out });
     return out;
@@ -1193,7 +1195,7 @@ async function discoverData() {
     await Promise.all(chartCards.map(async (card) => {
       card.chart = true;
       const first = await toplistFirstCover(card.id);
-      if (first && first.pic) { card.pic = first.pic; card.topSong = first.topSong; }
+      if (first && first.pic) { card.pic = first.pic; card.covers = first.covers || [first.pic]; card.topSong = first.topSong; }
     }));
     return {
       playlists: ((playlists && playlists.result) || []).map(mapPlaylistCard).filter((x) => x.id && x.name),
@@ -1235,6 +1237,7 @@ async function artistDetail(id) {
       artist: { id: String(a.id || id), name: String(a.name || ''), pic: fixHttpUrl(a.picUrl || a.img1v1Url || ''),
         briefDesc: String(a.briefDesc || ''), albumSize: Number(a.albumSize || 0), musicSize: Number(a.musicSize || 0) },
       songs: ((data && data.hotSongs) || []).map(mapNeteaseSong),
+      covers: [...new Set(((data && data.hotSongs) || []).map((x) => fixHttpUrl((x.al && x.al.picUrl) || '')).filter(Boolean))].slice(0, 12),
     };
   });
 }
@@ -1248,6 +1251,7 @@ async function albumDetail(id) {
         pic: fixHttpUrl(al.picUrl || (songs[0] && songs[0].pic) || ''),
         artist: (al.artist && al.artist.name) || (songs[0] && songs[0].artist) || '',
         description: String(al.description || ''), publishTime: Number(al.publishTime || 0) },
+      covers: [...new Set(songs.map((x) => x.pic).filter(Boolean))].slice(0, 12),
       songs,
     };
   });
@@ -1256,13 +1260,17 @@ async function playlistDetail(id) {
   return cachedJson('pldetail:' + id, 15 * 60 * 1000, async () => {
     const data = await neJson('https://music.163.com/api/v6/playlist/detail?id=' + encodeURIComponent(id) + '&n=1000');
     const pl = (data && data.playlist) || {};
+    const songs = (pl.tracks || []).map(mapNeteaseSong).filter((x) => x.id && x.name);
+    // 详情页顶部不用官方文字封面：给前端一池歌曲专辑封面，每次打开随机选一张，不单一
+    const covers = [...new Set(songs.slice(0, 40).map((x) => x.pic).filter(Boolean))].slice(0, 16);
     return {
-      playlist: { id: String(pl.id || id), name: String(pl.name || ''), pic: fixHttpUrl(pl.coverImgUrl || ''),
+      playlist: { id: String(pl.id || id), name: String(pl.name || ''),
+        pic: covers[0] || fixHttpUrl(pl.coverImgUrl || ''), covers,
         description: String(pl.description || ''), playCount: Number(pl.playCount || 0),
         trackCount: Number(pl.trackCount || (pl.tracks || []).length),
         creator: (pl.creator && pl.creator.nickname) || '',
         creatorAvatar: fixHttpUrl((pl.creator && pl.creator.avatarUrl) || '') },
-      songs: (pl.tracks || []).map(mapNeteaseSong).filter((x) => x.id && x.name),
+      songs,
     };
   });
 }
