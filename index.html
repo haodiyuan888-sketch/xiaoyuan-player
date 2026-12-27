@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.27.22">
+  <meta name="xy-version" content="2026.12.27.23">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#090909">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1355,6 +1355,17 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
     .bottom-nav{background:#fff!important;z-index:60}
     .player{background:#fff!important;z-index:55;bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px))}
     @media (prefers-color-scheme:dark){.bottom-nav{background:#241a20!important}.player{background:#241a20!important}}
+
+    /* ===== v2026.12.27.23 播放框滞空修复：应用外壳布局，内容独立滚动，播放器+底栏正常流贴底（微信WebView fixed滚动滞后不再露内容） ===== */
+    html,body{height:100%}
+    body{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden;padding-bottom:0!important}
+    .app{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding-bottom:28px}
+    .player{position:static;order:2;flex:none;left:auto;right:auto;bottom:auto}
+    .bottom-nav{position:static;order:3;flex:none;left:auto;right:auto;bottom:auto}
+    .lyric-overlay{order:4}
+    .mode-popover{bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 8px)}
+    .xy-top{bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 16px)}
+    .wx-float-tip{bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 10px)}
 </style>
 </head>
 <body>
@@ -2963,8 +2974,8 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         document.body.classList.remove('no-trans');
         var topBtn=document.createElement('button'); topBtn.className='xy-top'; topBtn.textContent='↑'; topBtn.title='回到顶部';
         document.body.appendChild(topBtn);
-        window.addEventListener('scroll',function(){ topBtn.classList.toggle('show',window.scrollY>500); },{passive:true});
-        topBtn.onclick=function(){ window.scrollTo({top:0,behavior:'smooth'}); };
+        var appEl=document.querySelector('.app'); if(appEl){ appEl.addEventListener('scroll',function(){ topBtn.classList.toggle('show',appEl.scrollTop>500); },{passive:true}); }
+        topBtn.onclick=function(){ var a=document.querySelector('.app'); if(a) a.scrollTo({top:0,behavior:'smooth'}); };
         document.addEventListener('keydown',function(e){
           if(/INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
           if(e.code==='Space'){ e.preventDefault(); $('playBtn').click(); }
@@ -3034,7 +3045,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         if ($('workspacePanel').hidden) pushLayer('workspace');
         $('discover').style.display='none'; $('subtabs').style.display='none';
         content.style.display='none'; $('workspacePanel').hidden=false;
-        $('workspacePanel').innerHTML=html; window.scrollTo(0,0);
+        $('workspacePanel').innerHTML=html; var _app=document.querySelector('.app'); if(_app) _app.scrollTop=0;
       }
       var TRASH_SVG='<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2m-8 0 1 13h8l1-13M10 11v6M14 11v6"/></svg>';
       function songRows(songs,opts){
