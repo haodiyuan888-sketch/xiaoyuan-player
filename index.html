@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.27.23">
+  <meta name="xy-version" content="2026.12.27.24">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#090909">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1542,17 +1542,22 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
       var _playGen = 0;             // 切歌代次，旧 tryPlay 回调作废
       var _lastEndedGen = -1;       // ended/兜底只处理一次，防跳两首
       var _resumeTimers = [];
+      var _resumeLadderActive = false; // 阶梯重试进行中，看门狗不许清掉重排（旧版每5秒清一次，8秒那档永远轮不到）
       function markUserPause() { _userPaused = true; _intentPlaying = false; }
       function markIntentPlay() { _userPaused = false; _intentPlaying = true; }
       function resumeIfInterrupted() {
         if (!_intentPlaying || _userPaused || !audio.src || audio.ended) return;
-        _resumeTimers.forEach(clearTimeout); _resumeTimers = [];
-        [0, 800, 2000, 4000, 8000].forEach(function (ms) {
+        if (!audio.paused) { _resumeLadderActive = false; return; }
+        if (_resumeLadderActive) return; // 已有阶梯在跑，不清掉重排
+        _resumeLadderActive = true;
+        // 后台长播：阶梯拉长到60秒，来电/微信切后台/省电暂停后持续尝试续播
+        [0, 800, 2000, 4000, 8000, 15000, 30000, 60000].forEach(function (ms, i, arr) {
           _resumeTimers.push(setTimeout(function () {
+            if (i === arr.length - 1) _resumeLadderActive = false;
             if (_intentPlaying && !_userPaused && audio.paused && !audio.ended && audio.src) {
               unlockAudio();
-              audio.play().catch(function () {});
-            }
+              audio.play().then(function () { _resumeLadderActive = false; }).catch(function () {});
+            } else if (!audio.paused) _resumeLadderActive = false;
           }, ms));
         });
       }
@@ -1887,6 +1892,18 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         $('curTime').textContent = '00:00'; $('lyricCurTime').textContent = '00:00';
         $('seek').value = 0; $('lyricSeek').value = 0;
       }
+      var _prefetchedKey = '';
+      function prefetchNext(gen) {
+        if (!state.queue.length || !state.currentSong) return;
+        var n = state.queue[pickNextIndex(state.playMode === 'single' ? 'list' : state.playMode, state.queueIndex, state.queue.length, true)];
+        if (!n || !n.id || String(n.id) === String(state.currentSong.id)) return;
+        var key = String(n.id) + '|' + state.queueIndex;
+        if (key === _prefetchedKey) return;
+        _prefetchedKey = key;
+        loadLyric(n);
+        fetch(API+'/api/prefetch?id='+encodeURIComponent(n.id)+'&quality='+state.quality+'&provider='+encodeURIComponent(n.provider||n.source||'netease')+'&name='+encodeURIComponent(n.name||'')+'&artist='+encodeURIComponent(n.artist||'')+'&duration='+encodeURIComponent(n.duration||'')).catch(function(){});
+        if (n.pic) { var im = new Image(); im.src = imageUrl(n, 160); }
+      }
       function playAt(index, options) {
         options = options || {};
         // 播放队列与浏览列表分离：点歌时锁定当前列表为队列，之后逛搜索/收藏不影响连播顺序
@@ -1923,6 +1940,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         setMediaMeta(song, true); syncMediaSession(true);
         addRecent(song);
 
+        if (options.autoplay !== false && !document.hidden) toast('正在加载：' + song.name);
         var streamUrl = API + '/api/stream?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || song.source || 'netease') + '&name=' + encodeURIComponent(song.name || '') + '&artist=' + encodeURIComponent(song.artist || '') + '&duration=' + encodeURIComponent(song.duration || '') + '&t=' + Date.now();
         audio.pause();
         if (options.deferLoad) { _switching = false; return; }
@@ -1951,42 +1969,49 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
             _switching = false;
             state.playing = true;
             updatePlayButton(); syncMediaSession(true);
-            if (retryCount === 0) toast('正在播放：' + song.name);
+            if (retryCount === 0 && !document.hidden) toast('正在播放：' + song.name);
             // 更新列表中的播放/暂停按钮
             var prev = content.querySelector('.song.playing');
             if (prev) { prev.classList.remove('playing'); updateRowPlayBtn(prev, false); }
             var cur = (state.songs[index] && songKey(state.songs[index]) === songKey(song)) ? content.querySelector('.song[data-index="' + index + '"]') : null;
             if (cur) { cur.classList.add('playing'); updateRowPlayBtn(cur, true); }
-          }).catch(function () {
+          }).catch(function (err) {
             if (gen !== _playGen) return;
+            // 后台自动连播被系统拦（NotAllowedError）：绝不跳歌、绝不停播，
+            // 保持播放意图走长阶梯续播，回前台/音频焦点恢复后自动接上。
+            // 旧版这里连跳3首后 markUserPause，后台播几首就彻底停了。
+            if (err && err.name === 'NotAllowedError') {
+              _switching = false;
+              resumeIfInterrupted();
+              return;
+            }
             retryCount++;
-            if (retryCount <= 5) {
-              // 微信悬浮窗/息屏：play() 可能被拒，递增重试
-              setTimeout(tryPlay, retryCount * 600);
+            if (retryCount === 2) {
+              // 链接可能过期/被缓存坏链：换 fresh 新链再试（绕服务端取链缓存）
+              audio.src = streamUrl + '&fresh=1';
+              try { audio.load(); } catch (_) {}
+            }
+            if (retryCount <= 6) {
+              setTimeout(tryPlay, Math.min(retryCount * 700, 4000));
             } else {
               _switching = false;
               state._errCount = (state._errCount || 0) + 1;
-              if (state._errCount >= 3 || state.queue.length <= 1) {
-                state._errCount = 0; markUserPause();
+              if (state._errCount >= 5 || state.queue.length <= 1) {
+                state._errCount = 0;
                 state.playing = false; updatePlayButton();
-                toast('播放失败，请检查网络后点播放重试');
+                if (!document.hidden) toast('播放失败，请检查网络后点播放重试');
+                // 不清播放意图：30秒后自动再试，后台不永久停播
+                setTimeout(function () { if (_intentPlaying && !_userPaused) resumeIfInterrupted(); }, 30000);
               } else {
-                toast('播放失败，自动尝试下一首');
+                if (!document.hidden) toast('播放失败，自动尝试下一首');
                 setTimeout(function () { if (gen === _playGen) nextManual(); }, 500);
               }
             }
           });
         }
         if (options.autoplay !== false) tryPlay(); else _switching = false;
-        // 空闲预取下一首歌词+封面，切歌不等待
-        setTimeout(function () {
-          if (gen !== _playGen || !state.queue.length) return;
-          var n = state.queue[pickNextIndex(state.playMode === 'single' ? 'list' : state.playMode, state.queueIndex, state.queue.length, true)];
-          if (n && n.id && String(n.id) !== String(song.id)) {
-            loadLyric(n); fetch(API+'/api/prefetch?id='+encodeURIComponent(n.id)+'&quality='+state.quality+'&provider='+encodeURIComponent(n.provider||n.source||'netease')+'&name='+encodeURIComponent(n.name||'')+'&artist='+encodeURIComponent(n.artist||'')+'&duration='+encodeURIComponent(n.duration||'')).catch(function(){});
-            if (n.pic) { var im = new Image(); im.src = imageUrl(n, 160); }
-          }
-        }, 1800);
+        // 预取下一首歌词+封面+播放链接（提前到600ms），后台连播切歌不等待取链
+        setTimeout(function () { prefetchNext(gen); }, 600);
       }
 
       function currentTitle() {
@@ -2780,6 +2805,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
           $('lyricSeek').value = Math.round(audio.currentTime / audio.duration * 100);
           // 息屏/后台看门狗：timeupdate 事件在后台仍可靠触发
           var remaining = audio.duration - audio.currentTime;
+          if (remaining < 30 && remaining > 1) prefetchNext(_playGen);
           // 兜底：个别浏览器息屏时 ended 不触发。仅在确实在播（非暂停/非通话打断）时计时，防误跳
           if (remaining < 0.5 && !audio.paused && _intentPlaying && !_userPaused) {
             if (!state._nearEndTime) state._nearEndTime = Date.now();
@@ -2811,32 +2837,48 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
         _lastEndedGen = _playGen;
         if (_intentPlaying && !_userPaused) next();
       });
+      var _recoverCount = 0;
+      function recoverStream(reason) {
+        // 链接过期/网络中断/卡顿：换 fresh 新链、回到原位置继续播，不跳歌
+        if (!state.currentSong || _recoverCount >= 3) return false;
+        _recoverCount++;
+        var savedTime = audio.currentTime || 0;
+        var song = state.currentSong;
+        var gen = _playGen;
+        audio.src = API + '/api/stream?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || song.source || 'netease') + '&name=' + encodeURIComponent(song.name || '') + '&artist=' + encodeURIComponent(song.artist || '') + '&duration=' + encodeURIComponent(song.duration || '') + '&fresh=1&t=' + Date.now();
+        try { audio.load(); } catch (_) {}
+        audio.addEventListener('loadedmetadata', function seekBack() {
+          audio.removeEventListener('loadedmetadata', seekBack);
+          if (gen === _playGen && savedTime > 1) { try { audio.currentTime = Math.min(savedTime, audio.duration || savedTime); } catch (_) {} }
+        });
+        unlockAudio();
+        audio.play().catch(function () { resumeIfInterrupted(); });
+        return true;
+      }
       audio.addEventListener('error', function () {
-        if (_intentPlaying && !_userPaused) {
-          // 网络中断（code 2）时尝试恢复当前播放位置
-          if (audio.error && audio.error.code === 2 && state.currentSong) {
-            var savedTime = audio.currentTime || 0;
-            var song = state.currentSong;
-            var streamUrl = API + '/api/stream?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || 'netease') + '&name=' + encodeURIComponent(song.name || '') + '&artist=' + encodeURIComponent(song.artist || '') + '&duration=' + encodeURIComponent(song.duration || '') + '&t=' + Date.now();
-            unlockAudio();
-            audio.src = streamUrl;
-            audio.play().then(function () { audio.currentTime = savedTime; }).catch(function () {});
-            return;
-          }
-          state._errCount = (state._errCount || 0) + 1;
-          if (state._errCount >= 3 || state.queue.length <= 1) {
-            state._errCount = 0;
-            markUserPause();
-            state.playing = false;
-            updatePlayButton();
-            toast('连续多首播放失败，请检查网络');
-            audio.pause();
-          } else {
-            toast('当前歌曲无法播放，自动尝试下一首');
-            nextManual(); // 坏歌跳过，单曲循环也不死循环同一首
-          }
+        if (!_intentPlaying || _userPaused || _switching) return;
+        if (recoverStream('error')) return;
+        state._errCount = (state._errCount || 0) + 1;
+        if (state._errCount >= 5 || state.queue.length <= 1) {
+          state._errCount = 0; state.playing = false; updatePlayButton();
+          if (!document.hidden) toast('连续多首播放失败，请检查网络');
+          setTimeout(function () { if (_intentPlaying && !_userPaused) resumeIfInterrupted(); }, 30000);
+        } else {
+          if (!document.hidden) toast('当前歌曲无法播放，自动尝试下一首');
+          nextManual();
         }
       });
+      // 卡顿看门狗：播着播着 currentTime 冻住（网络断流/链接过期）超过10秒，
+      // 自动换新链回到原位置。旧版无此处理，后台卡住就一直无声。
+      var _lastAdvanceTime = 0, _lastAdvanceAt = Date.now();
+      function checkStall() {
+        if (!_intentPlaying || _userPaused || _switching || audio.paused || audio.ended || !audio.src) { _lastAdvanceAt = Date.now(); _lastAdvanceTime = audio.currentTime || 0; return; }
+        var now = Date.now();
+        if (Math.abs((audio.currentTime || 0) - _lastAdvanceTime) > 0.3) { _lastAdvanceTime = audio.currentTime; _lastAdvanceAt = now; return; }
+        if (now - _lastAdvanceAt > 10000) { _lastAdvanceAt = now; recoverStream('stall'); }
+      }
+      setInterval(checkStall, 3000);
+      audio.addEventListener('playing', function () { _recoverCount = 0; _lastAdvanceAt = Date.now(); _lastAdvanceTime = audio.currentTime || 0; });
       // 成功播放后清零错误计数
       audio.addEventListener('play', function () { state._errCount = 0; });
       window.addEventListener('beforeunload', saveResume);

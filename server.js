@@ -76,7 +76,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2026.12.27.23';
+const APP_VERSION = '2026.12.27.24';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -738,9 +738,9 @@ function neRestoreFromCookie(req) {
     }
   } catch {}
 }
-async function neFetch(url, options) {
+async function neFetch(url, options, timeoutMs) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 8000);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs || 8000);
   try {
     return await fetch(url, Object.assign({ signal: ctrl.signal }, options || {}, {
       headers: Object.assign({ 'User-Agent': UA, Referer: 'https://music.163.com/' }, (options && options.headers) || {}),
@@ -822,20 +822,31 @@ async function neteaseVipUrl(songId, quality, clientIp) {
   attempts.push({ level: 'exhigh', url: `https://music.163.com/api/song/enhance/player/url/v1?ids=${ids}&level=exhigh&encodeType=mp3` });
   attempts.push({ level: 'br320', url: `https://music.163.com/api/song/enhance/player/url?id=${encodeURIComponent(songId)}&ids=${ids}&br=320000` });
   attempts.push({ level: 'standard', url: `https://music.163.com/api/song/enhance/player/url/v1?ids=${ids}&level=standard&encodeType=mp3` });
+  const tryOne = async (a) => {
+    const resp = await neFetch(a.url, { headers }, 4500);
+    const data = await resp.json().catch(() => ({}));
+    const item = data && Array.isArray(data.data) ? data.data[0] : null;
+    // 校验返回歌曲 id 与点击一致，不一致绝不用（防播错歌）
+    if (item && item.id != null && String(item.id) !== String(songId)) return '';
+    const url = fixHttpUrl((item && item.url) || '');
+    neteaseDebug = `neVip level=${a.level} code=${(item && item.code) || data.code || 0} br=${(item && item.br) || 0} got=${Boolean(url)}`;
+    // 去掉绑定IP的签名参数(vuutv/authSecret)，直链才能在任何手机上播
+    return url && url.startsWith('http') ? url.split('?')[0] : '';
+  };
+  const raceFirstUrl = (list) => new Promise((resolve) => {
+    let pending = list.length, done = false;
+    if (!pending) return resolve('');
+    list.forEach((a) => tryOne(a).then((u) => {
+      if (u && !done) { done = true; resolve(u); }
+      else if (--pending === 0 && !done) resolve('');
+    }).catch(() => { if (--pending === 0 && !done) resolve(''); }));
+  });
   for (let round = 0; round < 2; round++) {
-    for (const a of attempts) {
-      try {
-        const resp = await neFetch(a.url, { headers });
-        const data = await resp.json().catch(() => ({}));
-        const item = data && Array.isArray(data.data) ? data.data[0] : null;
-        // 校验返回歌曲 id 与点击一致，不一致绝不用（防播错歌），回退同 id 直连
-        if (item && item.id != null && String(item.id) !== String(songId)) continue;
-        const url = fixHttpUrl((item && item.url) || '');
-        neteaseDebug = `neVip level=${a.level} code=${(item && item.code) || data.code || 0} br=${(item && item.br) || 0} type=${(item && item.type) || ''} got=${Boolean(url)} ipBound=${Boolean(clientIp)}`;
-        // 去掉绑定IP的签名参数(vuutv/authSecret)，直链才能在任何手机上播
-        if (url && url.startsWith('http')) return url.split('?')[0];
-      } catch (e) { neteaseDebug = 'neVipErr=' + (e && e.message); }
-    }
+    const primary = attempts.filter((a) => a.level !== 'standard');
+    const url = await raceFirstUrl(primary.length ? primary : attempts);
+    if (url) return url;
+    const std = attempts.filter((a) => a.level === 'standard');
+    if (std.length) { const u2 = await raceFirstUrl(std); if (u2) return u2; }
   }
   return '';
 }
@@ -918,10 +929,10 @@ async function kugouFullUrl(name, artist, duration) {
   }
   return '';
 }
-async function resolvePlayUrl(songId, quality, name, artist, duration, clientIp) {
+async function resolvePlayUrl(songId, quality, name, artist, duration, clientIp, fresh) {
   const cacheKey = `${songId}|${quality}|${name || ''}|${clientIp || ''}`;
   const cached = playUrlCache.get(cacheKey);
-  if (cached && Date.now() - cached.time < 1200000) return cached.url;
+  if (!fresh && cached && Date.now() - cached.time < 600000) return cached.url;
   const url = await resolvePlayUrlUncached(songId, quality, name, artist, duration, clientIp);
   if (url && !url.includes('music.163.com/song/media/outer/url')) {
     if (playUrlCache.size > 300) playUrlCache.delete(playUrlCache.keys().next().value);
@@ -1458,7 +1469,7 @@ async function handleApi(req, res, pathname, query) {
       res.end('缺少歌曲 ID');
     } else {
       try {
-        const cdnUrl = await resolvePlayUrl(songId, quality, query.get('name') || '', query.get('artist') || '', query.get('duration') || '', clientIpOf(req));
+        const cdnUrl = await resolvePlayUrl(songId, quality, query.get('name') || '', query.get('artist') || '', query.get('duration') || '', clientIpOf(req), query.get('fresh') === '1');
         if (cdnUrl && cdnUrl.startsWith('http')) {
           // 国内 CDN 直连：用户在中国时直接连酷我/网易云节点，不再绕海外服务器中转，
           // 避免跨境链路慢导致播放失败/卡顿。其他来源才走代理。
