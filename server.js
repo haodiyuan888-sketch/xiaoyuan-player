@@ -76,7 +76,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2026.12.27.7';
+const APP_VERSION = '2026.12.27.8';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -88,6 +88,7 @@ function writeJson(res, code, data) {
   }
 }
 
+let staticGzipCache = {};
 function serveFile(req, res, filePath, contentType) {
   fs.stat(filePath, (err, stats) => {
     if (err) {
@@ -114,7 +115,9 @@ function serveFile(req, res, filePath, contentType) {
       fs.createReadStream(filePath, { start: start, end: end }).pipe(res);
     } else if (/(html|javascript|json|svg)/.test(contentType) && /gzip/.test(req.headers['accept-encoding'] || '')) {
       // 国内访问海外服务器：页面压缩后体积小很多，打开更快
-      const gz = zlib.gzipSync(fs.readFileSync(filePath));
+      const gz = (staticGzipCache.path === filePath && staticGzipCache.mtimeMs === stats.mtimeMs)
+        ? staticGzipCache.gz
+        : (() => { const g = zlib.gzipSync(fs.readFileSync(filePath)); staticGzipCache = { path: filePath, mtimeMs: stats.mtimeMs, gz: g }; return g; })();
       res.writeHead(200, {
         ...CORS,
         'Content-Type': contentType,
