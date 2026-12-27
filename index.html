@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.27.30">
+  <meta name="xy-version" content="2026.12.27.31">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#ef7aa5">
   <meta name="mobile-web-app-capable" content="yes">
@@ -1218,9 +1218,6 @@
     .mode-popover{z-index:45;bottom:calc(var(--nav-h) + 108px + env(safe-area-inset-bottom))}
     .lyric-overlay{z-index:70}
     .toast{z-index:120}
-    .wx-float-tip{position:fixed;left:12px;right:12px;bottom:calc(var(--nav-h,58px) + var(--player-h,92px) + 10px);z-index:65;background:#ef7aa5;color:#fff;border-radius:999px;padding:9px 14px;font-size:13px;display:flex;align-items:center;gap:8px;box-shadow:0 8px 24px rgba(239,122,165,.45)}
-    .wx-float-tip span{flex:1;line-height:1.35}
-    .wx-float-tip button{background:rgba(255,255,255,.25);color:#fff;border:0;border-radius:999px;width:24px;height:24px;font-size:14px;flex:none}
 
     body.lyric-open .bottom-nav,body.lyric-open .player,body.lyric-open .mode-popover,body.lyric-open .xy-top{display:none!important}
     .xy-top{z-index:45;bottom:calc(var(--nav-h) + 122px + env(safe-area-inset-bottom));left:16px;right:auto}
@@ -1366,7 +1363,6 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
     .lyric-overlay{order:4}
     .mode-popover{bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 8px)}
     .xy-top{bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 16px)}
-    .wx-float-tip{bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 10px)}
 </style>
 </head>
 <body>
@@ -2418,32 +2414,6 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
       }
 
 
-
-      // 微信内引导开悬浮窗：网页不能自己变成悬浮窗，需用户在微信菜单手动开启
-      (function(){
-        if(!/MicroMessenger/i.test(navigator.userAgent||'')) return;
-        try{ if(localStorage.getItem('xym_wx_tip_day')===new Date().toDateString()) return; }catch(_){}
-        var tip=document.createElement('div'); tip.className='wx-float-tip';
-        tip.innerHTML='<span>微信悬浮窗息屏会被系统暂停；息屏长播请点右上角 ··· →「在浏览器打开」，再添加到桌面</span><button aria-label="关闭">×</button>';
-        tip.querySelector('button').addEventListener('click',function(){ tip.remove(); try{localStorage.setItem('xym_wx_tip_day',new Date().toDateString());}catch(_){} });
-        document.body.appendChild(tip);
-        setTimeout(function(){ if(tip.parentNode) tip.remove(); },20000);
-      })();
-
-      // 非微信浏览器：引导添加到桌面（PWA standalone 后台/息屏更稳）
-      (function(){
-        if(/MicroMessenger/i.test(navigator.userAgent||'')) return;
-        if(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return;
-        if(window.navigator.standalone) return;
-        try{ if(localStorage.getItem('xym_install_tip_day')===new Date().toDateString()) return; }catch(_){}
-        setTimeout(function(){
-          var tip=document.createElement('div'); tip.className='wx-float-tip';
-          tip.innerHTML='<span>息屏长播更稳：点浏览器菜单「添加到桌面/安装应用」，从桌面打开小源音乐</span><button aria-label="关闭">×</button>';
-          tip.querySelector('button').addEventListener('click',function(){ tip.remove(); try{localStorage.setItem('xym_install_tip_day',new Date().toDateString());}catch(_){} });
-          document.body.appendChild(tip);
-          setTimeout(function(){ if(tip.parentNode) tip.remove(); },20000);
-        },1500);
-      })();
 
       // ===== 微信返回拦截：返回先关当前层，不直接退出网页；悬浮窗/后台不主动暂停 =====
       var _layerStack = [];
