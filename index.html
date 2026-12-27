@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2026.12.27.31">
+  <meta name="xy-version" content="2026.12.27.32">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#ef7aa5">
   <meta name="mobile-web-app-capable" content="yes">
@@ -1578,21 +1578,24 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
       }
 
       var audioCtx = null;
-      function unlockAudio() {
-        if (!audioCtx) {
+      // v32：AudioContext 只在用户手势时创建。后台续播阶梯里无手势新建的
+      // AudioContext 必然 suspended，在 X5/安卓上还可能抢音频焦点干扰主音频；
+      // 后台只恢复已存在的上下文，不新建。单 audio 元素仍是唯一发声源。
+      function unlockAudio(fromGesture) {
+        if (!audioCtx && fromGesture) {
           try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (_) {}
         }
-        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+        if (audioCtx && audioCtx.state === 'suspended') { try { audioCtx.resume(); } catch (_) {} }
       }
-      document.addEventListener('click', function () { unlockAudio(); resumeIfInterrupted(); });
-      document.addEventListener('touchend', function () { unlockAudio(); resumeIfInterrupted(); });
+      document.addEventListener('click', function () { unlockAudio(true); resumeIfInterrupted(); });
+      document.addEventListener('touchend', function () { unlockAudio(true); resumeIfInterrupted(); });
       // 微信内置浏览器：JSBridge 就绪后解锁音频，悬浮窗/切聊天尽量不断播
       document.addEventListener('WeixinJSBridgeReady', function () { unlockAudio(); resumeIfInterrupted(); }, false);
 
       // 切后台/锁屏/微信悬浮窗：绝不主动暂停；回来时若被系统暂停则自动续播
       document.addEventListener('visibilitychange', function () {
         if (document.hidden) {
-          saveResume();
+          saveResume(); syncMediaSession(true);
         } else {
           unlockAudio(); syncMediaSession(); if (_intentPlaying && !_userPaused) { acquireWakeLock(); } resumeIfInterrupted();
         }
@@ -1936,12 +1939,12 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
       var _prefetchedKey = '';
       // v28 回退双缓冲第二音频元素（v26 引入）：与主音频抢焦点/媒体会话；
       // 下一首只做服务端取链预取+歌词/封面预取，不再建第二个 audio。
-      function prefetchNext(gen) {
+      function prefetchNext(gen, force) {
         if (!state.queue.length || !state.currentSong) return;
         var n = state.queue[pickNextIndex(state.playMode === 'single' ? 'list' : state.playMode, state.queueIndex, state.queue.length, true)];
         if (!n || !n.id || String(n.id) === String(state.currentSong.id)) return;
         var key = String(n.id) + '|' + state.queueIndex;
-        if (key === _prefetchedKey) return;
+        if (key === _prefetchedKey && !force) return;
         _prefetchedKey = key;
         loadLyric(n);
         fetch(API+'/api/prefetch?id='+encodeURIComponent(n.id)+'&quality='+state.quality+'&provider='+encodeURIComponent(n.provider||n.source||'netease')+'&name='+encodeURIComponent(n.name||'')+'&artist='+encodeURIComponent(n.artist||'')+'&duration='+encodeURIComponent(n.duration||'')).catch(function(){});
@@ -1985,7 +1988,9 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
 
         if (options.autoplay !== false && !document.hidden) toast('正在加载：' + song.name);
         var streamUrl = (API + '/api/stream?id=' + encodeURIComponent(song.id) + '&quality=' + state.quality + '&provider=' + encodeURIComponent(song.provider || song.source || 'netease') + '&name=' + encodeURIComponent(song.name || '') + '&artist=' + encodeURIComponent(song.artist || '') + '&duration=' + encodeURIComponent(song.duration || '') + (options.resume ? '&fresh=1' : '') + '&t=' + Date.now());
-        audio.pause();
+        // v32：切歌不先 pause 再换 src。静默间隙会让系统判定媒体会话结束、
+        // 后台/息屏时冻结页面，连播链就断在这里；直接换 src 保持会话连续。
+        if (options.autoplay === false) audio.pause();
         if (options.resume) showResumeProgress();
         if (options.deferLoad) { _switching = false; state.playing = false; updatePlayButton(); return; }
         if (!options.resume) resetProgressUI();
@@ -2840,7 +2845,7 @@ body{background:linear-gradient(180deg,#fff0f5 0,var(--bg) 220px)}
           $('lyricSeek').value = Math.round(audio.currentTime / audio.duration * 100);
           // 息屏/后台看门狗：timeupdate 事件在后台仍可靠触发
           var remaining = audio.duration - audio.currentTime;
-          if (remaining < 30 && remaining > 1) prefetchNext(_playGen);
+          if (remaining < 45 && remaining > 1) prefetchNext(_playGen, remaining < 15);
           // 兜底：个别浏览器息屏时 ended 不触发。仅在确实在播（非暂停/非通话打断）时计时，防误跳
           if (remaining < 0.5 && !audio.paused && _intentPlaying && !_userPaused) {
             if (!state._nearEndTime) state._nearEndTime = Date.now();
