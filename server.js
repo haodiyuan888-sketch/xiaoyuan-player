@@ -716,11 +716,35 @@ function mapNeteaseSong(item) {
   };
 }
 async function neteaseDailySongs() {
-  if (!neteaseLoggedIn()) return [];
+  // 已扫码登录：用官方个性化推荐
+  if (neteaseLoggedIn()) {
+    try {
+      const data = await getJson('https://music.163.com/api/v3/discovery/recommend/songs', { headers: neAuthHeaders(), timeout: 6000 });
+      const list = (data && data.data && data.data.dailySongs) || [];
+      return list.map(mapNeteaseSong).filter((x) => x.id && x.name);
+    } catch {}
+  }
+  // 未登录兜底：聚合热歌/新歌/飙升榜单，按日期种子打乱，每天推荐不同
   try {
-    const data = await getJson('https://music.163.com/api/v3/discovery/recommend/songs', { headers: neAuthHeaders(), timeout: 6000 });
-    const list = (data && data.data && data.data.dailySongs) || [];
-    return list.map(mapNeteaseSong).filter((x) => x.id && x.name);
+    const pools = await Promise.all([
+      playlistDetail('3778678').catch(() => ({ songs: [] })),   // 热歌榜
+      playlistDetail('3779629').catch(() => ({ songs: [] })),   // 新歌榜
+      playlistDetail('19723756').catch(() => ({ songs: [] })),  // 飙升榜
+    ]);
+    const seen = new Set();
+    const merged = [];
+    for (const p of pools) for (const s of (p.songs || [])) {
+      if (seen.has(s.id)) continue;
+      seen.add(s.id); merged.push(s);
+    }
+    const day = Math.floor(Date.now() / 86400000);
+    let seed = day * 2654435761 % 2147483647;
+    const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    for (let i = merged.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      [merged[i], merged[j]] = [merged[j], merged[i]];
+    }
+    return merged.slice(0, 30);
   } catch { return []; }
 }
 function neAuthCookieValue() {

@@ -537,6 +537,38 @@
       min-width: 140px;
     }
     .mode-popover.show { display: flex; }
+    /* 播放队列面板 */
+    .queue-panel {
+      position: fixed;
+      bottom: calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 8px);
+      right: max(12px, env(safe-area-inset-right));
+      z-index: 65;
+      width: min(340px, calc(100vw - 24px));
+      max-height: min(420px, calc(100dvh - 220px));
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: 0 12px 40px rgba(0,0,0,.18);
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .queue-panel.show { display: flex; }
+    .qp-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); font-size: 14px; }
+    .qp-head span { color: var(--muted); font-size: 12px; }
+    .qp-clear { margin-left: auto; border: 0; background: none; color: var(--muted); font-size: 12px; cursor: pointer; padding: 4px 8px; border-radius: 6px; }
+    .qp-clear:hover { color: var(--accent); background: rgba(236,65,65,.06); }
+    .qp-list { overflow-y: auto; padding: 6px; scrollbar-width: thin; }
+    .qp-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; cursor: pointer; border: 0; background: none; width: 100%; text-align: left; color: var(--text); font-size: 13px; }
+    .qp-item:hover { background: rgba(0,0,0,.04); }
+    .qp-item.playing { background: rgba(236,65,65,.08); }
+    .qp-item.playing .qp-name { color: var(--accent); font-weight: 700; }
+    .qp-item img { width: 34px; height: 34px; border-radius: 6px; object-fit: cover; flex: none; }
+    .qp-item .qp-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .qp-item .qp-artist { color: var(--muted); font-size: 11px; }
+    .qp-del { flex: none; border: 0; background: none; color: var(--soft); cursor: pointer; padding: 2px 4px; font-size: 14px; }
+    .qp-del:hover { color: var(--accent); }
+    .qp-empty { padding: 28px 16px; text-align: center; color: var(--muted); font-size: 13px; }
     .mode-option {
       display: flex;
       align-items: center;
@@ -723,6 +755,16 @@
 
     /* ===== 精简浅色组件（收藏/历史/下载页共用） ===== */
     :root{--desk-muted:#8c8c8c}
+    .detail-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:16px;padding:18px 20px;border-radius:var(--radius);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
+    .detail-head img{width:110px;height:110px;border-radius:12px;object-fit:cover;flex:none}
+    .detail-head h2{font-size:20px;margin:6px 0 4px}
+    .detail-head p{color:var(--muted);font-size:13px;margin:3px 0;line-height:1.5}
+    .detail-actions{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+    .detail-actions .btn-red,.detail-actions .btn-grey{min-height:36px;padding:0 16px;border-radius:999px;border:0;font-size:13px;font-weight:700;cursor:pointer}
+    .bm-row{display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer}
+    .bm-check{width:18px;height:18px;accent-color:var(--accent);flex:none}
+    .bm-row img{width:42px;height:42px;border-radius:8px;object-fit:cover;flex:none}
+    .bm-row .song-main{flex:1;min-width:0}
     .page-header{display:flex;align-items:center;gap:14px;margin-bottom:18px;padding:18px 20px;border-radius:var(--radius);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
     .page-header-icon{width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:22px;flex:none}
     .page-header h2{font-size:18px;margin:0}
@@ -863,68 +905,11 @@ body{background:linear-gradient(180deg,#fafafa 0,var(--bg) 220px)}
     .lyric-overlay{order:4}
     .mode-popover{bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 8px)}
     .xy-top{bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 16px)}
-
-    /* ===== 网易云桌面侧边栏（≥1025px） ===== */
-    .side-nav{display:none}
-    @media (min-width:1025px){
-      body{display:grid;grid-template-columns:200px minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
-      .side-nav{display:flex;flex-direction:column;grid-row:1/-1;grid-column:1;background:linear-gradient(180deg,#EC4141,#d13737);color:#fff;padding:18px 0 14px;overflow-y:auto;scrollbar-width:none}
-      .side-nav::-webkit-scrollbar{display:none}
-      .sn-logo{display:flex;align-items:center;gap:8px;padding:0 18px 16px;font-size:19px;font-weight:800;letter-spacing:.02em}
-      .sn-logo::before{content:'♪';font-size:24px;line-height:1}
-      .sn-nav{display:flex;flex-direction:column;gap:4px;padding:0 10px}
-      .sn-nav button{display:flex;align-items:center;gap:10px;border:0;background:none;color:rgba(255,255,255,.82);border-radius:8px;padding:9px 12px;font-size:14px;text-align:left;cursor:pointer}
-      .sn-nav button:hover{background:rgba(255,255,255,.12);color:#fff}
-      .sn-nav button.active{background:rgba(255,255,255,.22);color:#fff;font-weight:700}
-      .sn-nav button svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
-      .sn-title{padding:18px 18px 8px;font-size:12px;color:rgba(255,255,255,.55)}
-      .side-playlists{display:flex;flex-direction:column;gap:2px;padding:0 10px}
-      .side-playlists button{border:0;background:none;color:rgba(255,255,255,.75);border-radius:6px;padding:7px 12px;font-size:13px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
-      .side-playlists button:hover{background:rgba(255,255,255,.12);color:#fff}
-      .sn-settings{margin-top:auto;display:flex;align-items:center;gap:10px;border:0;background:none;color:rgba(255,255,255,.7);border-radius:8px;padding:9px 18px;font-size:13px;text-align:left;cursor:pointer}
-      .sn-settings:hover{background:rgba(255,255,255,.12);color:#fff}
-      .app{grid-column:2;grid-row:1;justify-self:center;width:min(1100px,100%);padding:16px 32px 24px}
-      .player{grid-column:2;grid-row:2}
-      .bottom-nav{display:none}
-      .mode-popover{bottom:110px;right:24px}
-    }
-
-    /* ===== 播放器三段式 ===== */
-    .pl-left{display:flex;align-items:center;gap:10px;min-width:0}
-    .pl-mid{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0}
-    .pl-right{display:flex;align-items:center;gap:2px}
-    .pl-mid .controls{display:flex;align-items:center;gap:6px}
-    .pl-mid .seek{width:100%;max-width:480px}
-    /* 手机端：左中右一行排布，进度条独立一行 */
-    .player-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center}
-    .player .cover{width:48px;height:48px;flex:none;cursor:pointer}
-    .seek{margin-top:4px}
-    /* 桌面端：经典网易云三段式 */
-    @media (min-width:1025px){
-      .player-inner{display:grid;grid-template-columns:minmax(180px,280px) minmax(0,520px) minmax(180px,1fr);gap:16px;align-items:center;width:min(1280px,100%)}
-      .player-row{display:contents}
-      .pl-mid .seek{grid-column:2;grid-row:2}
-      .pl-mid .controls{grid-column:2;grid-row:1;justify-content:center}
-      .pl-left{grid-column:1;grid-row:1}
-      .pl-right{grid-column:3;grid-row:1;justify-content:flex-end}
-      .seek{margin-top:0}
-    }
 </style>
 </head>
 <body>
   <div class="toast" id="toast"></div>
-  <aside class="side-nav" id="sideNav" aria-label="桌面导航">
-    <div class="sn-logo">小源音乐</div>
-    <nav class="sn-nav" id="sideNavBtns">
-      <button data-tab="discover" class="active"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polygon points="15,9 13,13 9,15 11,11"/></svg>发现音乐</button>
-      <button data-tab="playlists"><svg viewBox="0 0 24 24"><path d="M4 6h13M4 12h13M4 18h9"/><polygon points="17,15 21,18 17,21"/></svg>我的歌单</button>
-      <button data-tab="mine"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>我的</button>
-      <button data-tab="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>搜索</button>
-    </nav>
-    <div class="sn-title">本地歌单</div>
-    <div class="side-playlists" id="sidePlaylists"></div>
-    <button class="sn-settings" id="sideSettings" type="button"><svg viewBox="0 0 24 24" style="width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>设置</button>
-  </aside>
+
   <main class="app">
     <div class="top">
       <div class="brand"><span>发现音乐</span></div>
@@ -1001,31 +986,26 @@ body{background:linear-gradient(180deg,#fafafa 0,var(--bg) 220px)}
   </nav>
   <footer class="player">
     <div class="player-inner">
+      <div class="seek">
+        <span id="curTime">00:00</span>
+        <input id="seek" type="range" min="0" max="100" value="0">
+        <span id="durTime">00:00</span>
+      </div>
       <div class="player-row">
-        <div class="pl-left">
-          <img class="cover" id="nowCover" alt="">
-          <div class="now-info" id="nowInfo">
-            <div class="now-title" id="nowTitle">请选择歌曲播放</div>
-            <div class="now-sub" id="nowSub">点击歌曲播放</div>
-          </div>
+        <img class="cover" id="nowCover" alt="">
+        <div class="now-info" id="nowInfo">
+          <div class="now-title" id="nowTitle">请选择歌曲播放</div>
+          <div class="now-sub" id="nowSub">点击歌曲播放</div>
+        </div>
+        <div class="controls">
+          <button class="icon-btn" id="prevBtn" title="上一首"><svg viewBox="0 0 24 24"><polygon points="8,12 16,6 16,18"/><rect x="6" y="6" width="2" height="12"/></svg></button>
+          <button class="play-btn" id="playBtn" title="播放"><svg viewBox="0 0 24 24" id="playIcon"><polygon points="8,5 19,12 8,19"/></svg></button>
+          <button class="icon-btn" id="nextBtn" title="下一首"><svg viewBox="0 0 24 24"><polygon points="16,12 8,6 8,18"/><rect x="16" y="6" width="2" height="12"/></svg></button>
           <button class="icon-btn" id="likeBtn" title="收藏"><svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></button>
-        </div>
-        <div class="pl-mid">
-          <div class="controls">
-            <button class="icon-btn" id="prevBtn" title="上一首"><svg viewBox="0 0 24 24"><polygon points="8,12 16,6 16,18"/><rect x="6" y="6" width="2" height="12"/></svg></button>
-            <button class="play-btn" id="playBtn" title="播放"><svg viewBox="0 0 24 24" id="playIcon"><polygon points="8,5 19,12 8,19"/></svg></button>
-            <button class="icon-btn" id="nextBtn" title="下一首"><svg viewBox="0 0 24 24"><polygon points="16,12 8,6 8,18"/><rect x="16" y="6" width="2" height="12"/></svg></button>
-          </div>
-          <div class="seek">
-            <span id="curTime">00:00</span>
-            <input id="seek" type="range" min="0" max="100" value="0">
-            <span id="durTime">00:00</span>
-          </div>
-        </div>
-        <div class="pl-right">
           <button class="icon-btn" id="lyricBtn" title="歌词"><svg viewBox="0 0 24 24"><circle cx="7" cy="6" r="2"/><circle cx="7" cy="12" r="2"/><circle cx="7" cy="18" r="2"/><path d="M11 6h8M11 12h8M11 18h8" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
           <button class="icon-btn" id="downloadBtn" title="下载"><svg viewBox="0 0 24 24"><path d="M12 16l-5-5h3V4h4v7h3l-5 5z"/><rect x="3" y="18" width="18" height="3"/></svg></button>
           <button class="icon-btn mode-btn" id="modeBtn" title="播放模式"><svg viewBox="0 0 24 24" id="modeIcon"><path d="M4 12a8 8 0 018-8v3.5l4-4-4-4V3a10 10 0 00-10 10h3.5zm16 0a8 8 0 01-8 8v-3.5l-4 4 4 4V21a10 10 0 0010-10h-3.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button class="icon-btn" id="queueBtn" title="播放队列"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M17 14l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </div>
       </div>
     </div>
@@ -1034,6 +1014,10 @@ body{background:linear-gradient(180deg,#fafafa 0,var(--bg) 220px)}
     <button class="mode-option active" data-mode="list">列表循环</button>
     <button class="mode-option" data-mode="single">单曲循环</button>
     <button class="mode-option" data-mode="random">随机播放</button>
+  </div>
+  <div class="queue-panel" id="queuePanel">
+    <div class="qp-head"><strong>播放队列</strong><span id="qpCount"></span><button class="qp-clear" id="qpClear" type="button">清空</button></div>
+    <div class="qp-list" id="qpList"></div>
   </div>
 
   <script>
@@ -1582,6 +1566,7 @@ body{background:linear-gradient(180deg,#fafafa 0,var(--bg) 220px)}
             _switching = false;
             state.playing = true;
             updatePlayButton(); syncMediaSession(true);
+            if ($('queuePanel').classList.contains('show')) renderQueue();
             if (retryCount === 0 && !document.hidden) toast('正在播放：' + song.name);
             // 更新列表中的播放/暂停按钮
             var prev = content.querySelector('.song.playing');
@@ -2279,6 +2264,66 @@ body{background:linear-gradient(180deg,#fafafa 0,var(--bg) 220px)}
         }
       });
 
+      // 播放队列面板
+      function renderQueue(){
+        var q=state.queue||[];
+        $('qpCount').textContent=q.length?'共 '+q.length+' 首':'';
+        if(!q.length){ $('qpList').innerHTML='<div class="qp-empty">队列为空<br>点歌播放会自动加入队列</div>'; return; }
+        $('qpList').innerHTML=q.map(function(s,i){
+          var playing=(i===state.queueIndex);
+          return '<div class="qp-item'+(playing?' playing':'')+'" data-qi="'+i+'">'
+            +'<img src="'+imageUrl(s,80)+'" alt="" loading="lazy">'
+            +'<div style="flex:1;min-width:0"><div class="qp-name">'+escapeHtml(s.name||'未知歌曲')+'</div>'
+            +'<div class="qp-artist">'+escapeHtml(s.artist||'')+'</div></div>'
+            +'<button class="qp-del" data-qd="'+i+'" type="button" title="移出队列">✕</button></div>';
+        }).join('');
+        Array.prototype.forEach.call($('qpList').querySelectorAll('.qp-item'),function(row){
+          row.addEventListener('click',function(e){
+            if(e.target.closest('.qp-del')) return;
+            var i=Number(row.dataset.qi);
+            playAt(i,{fromQueue:true});
+          });
+        });
+        Array.prototype.forEach.call($('qpList').querySelectorAll('.qp-del'),function(btn){
+          btn.addEventListener('click',function(e){
+            e.stopPropagation();
+            var i=Number(btn.dataset.qd);
+            removeQueueItem(i);
+          });
+        });
+      }
+      function removeQueueItem(i){
+        var q=state.queue;
+        if(!q||!q.length||i<0||i>=q.length) return;
+        var curKey=state.currentSong?songKey(state.currentSong):'';
+        var removedKey=songKey(q[i]);
+        q.splice(i,1);
+        if(i<state.queueIndex) state.queueIndex--;
+        else if(i===state.queueIndex){
+          // 移除的是当前歌：若队列还有歌则留在原下标（下一首顶上），否则归零
+          if(!q.length){ state.queueIndex=-1; }
+          else state.queueIndex=Math.min(state.queueIndex,q.length-1);
+        }
+        renderQueue();
+        if(removedKey===curKey&&!q.length){ toast('队列已清空'); }
+      }
+      $('queueBtn').addEventListener('click',function(e){
+        e.stopPropagation();
+        renderQueue();
+        $('queuePanel').classList.toggle('show');
+        if($('queuePanel').classList.contains('show')) $('modePopover').classList.remove('show');
+      });
+      $('qpClear').addEventListener('click',function(){
+        state.queue=[]; state.queueIndex=-1; renderQueue();
+        toast('队列已清空');
+      });
+      document.addEventListener('click',function(e){
+        if(!$('queuePanel').classList.contains('show')) return;
+        if(!e.target.closest('#queuePanel')&&!e.target.closest('#queueBtn')){
+          $('queuePanel').classList.remove('show');
+        }
+      });
+
       $('playBtn').addEventListener('click', togglePlay);
       $('nextBtn').addEventListener('click', nextManual);
       $('prevBtn').addEventListener('click', prev);
@@ -2758,9 +2803,48 @@ body{background:linear-gradient(180deg,#fafafa 0,var(--bg) 220px)}
         if(playAll) playAll.addEventListener('click',function(){ if(songs.length) playAt(0,{list:songs}); });
       }
       function detailPage(head,songs,extraBtn,opts){
-        showWorkspace(head+'<div class="detail-actions"><button class="btn-red" id="wsPlayAll" type="button">▶ 播放全部</button>'+(extraBtn||'')+'</div>'
+        opts=opts||{};
+        var batchBtn=opts.manageable?'<button class="btn-grey" id="wsBatchBtn" type="button">☑ 批量管理</button>':'';
+        showWorkspace(head+'<div class="detail-actions"><button class="btn-red" id="wsPlayAll" type="button">▶ 播放全部</button>'+(extraBtn||'')+batchBtn+'</div>'
           +(songs.length?songRows(songs,opts):'<div class="empty">暂无歌曲</div>'));
         bindWorkspaceSongs(songs,opts);
+        if(opts.manageable){
+          $('wsBatchBtn').addEventListener('click',function(){ batchManageMode(songs,opts,head,extraBtn); });
+        }
+      }
+      // 批量管理模式：复选框多选 + 全选/删除选中/取消
+      function batchManageMode(songs,opts,head,extraBtn){
+        var selected={};
+        var ws=$('workspacePanel');
+        var modeHtml='<div class="detail-actions"><button class="btn-red" id="bmAll" type="button">全选</button>'
+          +'<button class="btn-grey" id="bmDel" type="button">删除选中</button>'
+          +'<button class="btn-grey" id="bmCancel" type="button">取消</button></div>';
+        ws.innerHTML=head+modeHtml
+          +'<div class="panel">'+songs.map(function(song,index){
+            return '<label class="song bm-row" data-index="'+index+'"><input type="checkbox" class="bm-check" data-idx="'+index+'">'
+              +'<img class="cover" src="'+imageUrl(song,100)+'" alt="" loading="lazy">'
+              +'<div class="song-main"><div class="song-name">'+escapeHtml(song.name||'')+'</div>'
+              +'<div class="song-meta">'+escapeHtml(song.artist||'')+'</div></div></label>';
+          }).join('')+'</div>';
+        ws.querySelectorAll('.bm-check').forEach(function(cb){
+          cb.addEventListener('change',function(){ selected[cb.dataset.idx]=cb.checked; });
+        });
+        $('bmAll').addEventListener('click',function(){
+          var allSel=Object.keys(selected).length===songs.length;
+          ws.querySelectorAll('.bm-check').forEach(function(cb){ cb.checked=!allSel; selected[cb.dataset.idx]=!allSel; });
+          $('bmAll').textContent=allSel?'全选':'取消全选';
+        });
+        $('bmDel').addEventListener('click',function(){
+          var idxs=Object.keys(selected).filter(function(k){return selected[k];}).map(Number).sort(function(a,b){return b-a;});
+          if(!idxs.length){ toast('先勾选要删除的歌曲'); return; }
+          if(!confirm('删除选中的 '+idxs.length+' 首歌曲？')) return;
+          idxs.forEach(function(i){ if(opts.onDelete) opts.onDelete(i); });
+          toast('已删除 '+idxs.length+' 首');
+          if(opts.onBatchDone) opts.onBatchDone();
+        });
+        $('bmCancel').addEventListener('click',function(){
+          if(opts.onBatchDone) opts.onBatchDone();
+        });
       }
       // 删除我收藏/新建的歌单（在线收藏与本地歌单通用），带撤销
       function deleteMyPlaylist(id,after){
@@ -2771,13 +2855,13 @@ body{background:linear-gradient(180deg,#fafafa 0,var(--bg) 220px)}
         var removed=all.splice(idx,1)[0];
         save('xym_myplaylists',all);
         if(after) after();
-        renderSidePlaylists();
+        
         toast('已删除歌单「'+removed.name+'」',function(){
           var list=myPlaylists();
           list.splice(Math.min(idx,list.length),0,removed);
           save('xym_myplaylists',list);
           if(after) after();
-          renderSidePlaylists();
+          
           toast('已恢复');
         });
       }
@@ -2790,6 +2874,7 @@ body{background:linear-gradient(180deg,#fafafa 0,var(--bg) 220px)}
         var head='<div class="detail-head"><img class="cover" src="'+picUrl(randomPic(songs,pl.pic),400)+'" alt=""><div><h2>'+escapeHtml(pl.name)+'</h2><p>'+songs.length+' 首</p></div></div>';
         detailPage(head,songs,'<button class="btn-grey" id="wsDelPl" type="button">删除歌单</button>',{
           deletable:true,
+          manageable:true,
           onDelete:function(idx){
             var all=myPlaylists(); var target=null;
             all.forEach(function(x){ if(String(x.id)===String(id)) target=x; });
@@ -2805,7 +2890,8 @@ body{background:linear-gradient(180deg,#fafafa 0,var(--bg) 220px)}
               openLocalPlaylist(id);
               toast('已恢复');
             });
-          }
+          },
+          onBatchDone:function(){ openLocalPlaylist(id); }
         });
         var db=$('wsDelPl');
         if(db) db.addEventListener('click',function(){ deleteMyPlaylist(id,function(){ renderMine(); }); });
@@ -2830,7 +2916,7 @@ body{background:linear-gradient(180deg,#fafafa 0,var(--bg) 220px)}
             }
             var mine=myPlaylists();
             mine.unshift({id:String(pl.id),name:pl.name,pic:headPic,online:true});
-            save('xym_myplaylists',mine); renderSidePlaylists(); toast('歌单已收藏到「我的」');
+            save('xym_myplaylists',mine);  toast('歌单已收藏到「我的」');
             c.textContent='取消收藏';
           });
         }).catch(function(){ showWorkspace('<div class="empty"><strong>歌单加载失败</strong><br>请检查网络后重试</div>'); });
@@ -2928,7 +3014,7 @@ body{background:linear-gradient(180deg,#fafafa 0,var(--bg) 220px)}
         if(np) np.addEventListener('click',function(){
           var name=prompt('歌单名字'); if(!name) return;
           var list=myPlaylists(); list.unshift({id:'local-'+Date.now(),name:name,pic:(state.currentSong&&state.currentSong.pic)||'',songs:[]});
-          save('xym_myplaylists',list); renderMine(); renderSidePlaylists(); toast('歌单已创建');
+          save('xym_myplaylists',list); renderMine();  toast('歌单已创建');
         });
         var ac=$('myAddCur');
         if(ac) ac.addEventListener('click',function(){
@@ -2992,7 +3078,7 @@ body{background:linear-gradient(180deg,#fafafa 0,var(--bg) 220px)}
         }).catch(function(){ var b=$('searchResult'); if(b) b.innerHTML='<div class="empty"><strong>搜索失败</strong><br>请检查网络后重试</div>'; });
       }
       function syncBottomNav(tab){
-        Array.prototype.forEach.call(document.querySelectorAll('#bottomNav button,#sideNavBtns button'),function(b){
+        Array.prototype.forEach.call(document.querySelectorAll('#bottomNav button'),function(b){
           b.classList.toggle('active',b.dataset.tab===tab);
         });
       }
@@ -3011,22 +3097,7 @@ body{background:linear-gradient(180deg,#fafafa 0,var(--bg) 220px)}
       $('bottomNav').addEventListener('click',function(e){
         var b=e.target.closest('button[data-tab]'); if(b) switchTab(b.dataset.tab);
       });
-      $('sideNavBtns').addEventListener('click',function(e){
-        var b=e.target.closest('button[data-tab]'); if(b) switchTab(b.dataset.tab);
-      });
-      // 桌面侧边栏：渲染本地歌单
-      function renderSidePlaylists(){
-        var box=$('sidePlaylists');
-        if(!box) return;
-        var playlists=myPlaylists();
-        if(!playlists.length){ box.innerHTML='<div style="padding:4px 18px;font-size:12px;color:rgba(255,255,255,.45)">暂无本地歌单</div>'; return; }
-        box.innerHTML=playlists.map(function(p){
-          return '<button type="button" data-local-pl="'+(p.id)+'">'+escapeHtml(p.name||'未命名歌单')+'</button>';
-        }).join('');
-      }
-      renderSidePlaylists();
-      var sideSettings=$('sideSettings');
-      if(sideSettings) sideSettings.addEventListener('click',function(){ switchTab('mine'); });
+
       document.addEventListener('click',function(e){
         if(e.target.closest('[data-delpl]')) return;
         var lpl=e.target.closest('[data-local-pl]');
