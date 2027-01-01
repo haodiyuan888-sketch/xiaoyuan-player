@@ -57,7 +57,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2027.01.01.1';
+const APP_VERSION = '2027.01.01.2';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -420,14 +420,36 @@ async function resolvePlayUrl(songId, quality, name, artist, duration, clientIp,
   return url;
 }
 
+async function neteaseFreeUrl(songId) {
+  // 未登录时按歌曲ID取网易云免费直链（免费歌能播；会员歌接口不给链，返回空）。
+  // 旧版回退 outer 外链，会员歌外链实际返回 HTML 错误页，浏览器当音频加载必失败、
+  // 还连环自动跳歌，所以绝不再把外链当播放地址下发。
+  const ids = encodeURIComponent('[' + songId + ']');
+  const urls = [
+    `https://music.163.com/api/song/enhance/player/url?id=${encodeURIComponent(songId)}&ids=${ids}&br=320000`,
+    `https://interface.music.163.com/api/song/enhance/player/url/v1?ids=${ids}&level=standard&encodeType=mp3`,
+  ];
+  for (const u of urls) {
+    try {
+      const resp = await neFetch(u, { headers: {} }, 4500);
+      const data = await resp.json().catch(() => ({}));
+      const item = data && Array.isArray(data.data) ? data.data[0] : null;
+      if (item && item.id != null && String(item.id) !== String(songId)) continue;
+      const url = fixHttpUrl((item && item.url) || '');
+      if (url && url.startsWith('http')) return url.split('?')[0];
+    } catch {}
+  }
+  return '';
+}
 async function resolvePlayUrlUncached(songId, quality, name, artist, duration, clientIp) {
-  // 只用网易云会员源：已登录按歌曲ID取会员完整版（极高320k，去签名参数，id 校验）；
-  // 未登录或取链失败走网易云外链（部分歌曲只有 30 秒试听），不引入其他音乐源。
+  // 只用网易云源、按歌曲ID取链（id 校验，原唱优先，绝不用翻唱顶替）：
+  // 已登录取会员完整版（极高320k，去签名参数）；未登录取免费直链，
+  // 会员歌未登录取不到链就如实返回空，/api/stream 回 404，前端停下提示，不连环跳歌。
   if (neteaseLoggedIn()) {
     const vipUrl = await neteaseVipUrl(songId, quality, clientIp).catch(() => '');
     if (vipUrl && vipUrl.startsWith('http')) return vipUrl;
   }
-  return `https://music.163.com/song/media/outer/url?id=${encodeURIComponent(songId)}.mp3`;
+  return neteaseFreeUrl(songId).catch(() => '');
 }
 
 function extractLyric(data) {
