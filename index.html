@@ -807,9 +807,12 @@ body{background:linear-gradient(180deg,#fafafa 0,var(--bg) 220px)}
 .disc-sec-head span{color:var(--muted);font-size:12px}
 .hscroll{display:flex;gap:12px;overflow-x:auto;padding:2px 4px 10px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;scrollbar-width:none}
 .hscroll::-webkit-scrollbar{display:none}
-.pl-card{scroll-snap-align:start;background:none;border:0;padding:0;text-align:left;color:var(--text)}
-.pl-pic{border-radius:14px;box-shadow:0 8px 20px rgba(236,65,65,.22)}
+.pl-card{flex:0 0 130px;scroll-snap-align:start;background:none;border:0;padding:0;text-align:left;color:var(--text)}
+.pl-pic{display:block;position:relative;border-radius:14px;box-shadow:0 8px 20px rgba(236,65,65,.22);overflow:hidden}
+.pl-pic img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
 .pl-card p{margin:8px 2px 0;font-size:13px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pl-plays{position:absolute;right:6px;top:6px;z-index:2;color:#fff;font-size:11px;font-weight:600;background:rgba(0,0,0,.45);border-radius:999px;padding:3px 8px;backdrop-filter:blur(4px)}
+.pl-chart-badge{position:absolute;left:6px;top:6px;z-index:2;color:#fff;font-size:11px;font-weight:700;background:var(--grad-red);border-radius:999px;padding:3px 9px}
 .banner-row{display:flex;gap:12px;overflow-x:auto;padding:4px 4px 12px;scroll-snap-type:x mandatory;scrollbar-width:none}
 .banner-row::-webkit-scrollbar{display:none}
 .banner-card{position:relative;flex:0 0 86%;scroll-snap-align:center;border:0;padding:0;border-radius:18px;overflow:hidden;box-shadow:0 14px 34px rgba(236,65,65,.28);background:linear-gradient(135deg,#ff8a9a,#EC4141)}
@@ -905,6 +908,62 @@ body{background:linear-gradient(180deg,#fafafa 0,var(--bg) 220px)}
     .lyric-overlay{order:4}
     .mode-popover{bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 8px)}
     .xy-top{bottom:calc(var(--nav-h) + var(--player-h) + env(safe-area-inset-bottom,0px) + 16px)}
+
+    /* ===== 布局整体优化：桌面端网格化，移动端保持横滚 ===== */
+    /* 平板及以上：加宽内容区、卡片网格化 */
+    @media (min-width:768px){
+      .app{width:min(1080px,100%);padding:20px 24px 32px}
+      /* 顶部栏精致化 */
+      .top{position:sticky;top:0;z-index:30;padding:12px 4px;margin-bottom:16px;background:linear-gradient(180deg,var(--bg) 78%,transparent)}
+      .brand{font-size:24px;font-weight:800}
+      .search input{height:44px;padding:10px 20px;font-size:15px;border-radius:999px}
+      .search .btn{min-height:44px;padding:0 22px;border-radius:999px}
+      /* Banner：桌面三列大卡片 */
+      .banner-row{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;overflow:visible;padding:4px 0 16px}
+      .banner-card{flex:none;border-radius:14px;box-shadow:0 10px 28px rgba(0,0,0,.14);transition:transform .2s ease,box-shadow .2s ease}
+      .banner-card:hover{transform:translateY(-4px);box-shadow:0 16px 36px rgba(236,65,65,.3)}
+      .banner-card img{aspect-ratio:16/8}
+      .banner-card b{font-size:15px}
+      /* 快捷入口：桌面横向胶囊 */
+      .shortcut-row{grid-template-columns:repeat(8,1fr);gap:12px;margin:10px 0 6px}
+      .shortcut{border-radius:14px;padding:14px 6px 12px;gap:8px;box-shadow:none;border:1px solid var(--line)}
+      .shortcut:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,.08)}
+      .shortcut i{width:46px;height:46px}
+      /* 推荐歌单/排行榜：桌面网格，收起横滚 */
+      .hscroll{display:grid;grid-template-columns:repeat(5,1fr);gap:16px;overflow:visible;padding:4px 0 12px}
+      .pl-card{flex:none;scroll-snap-align:none}
+      .pl-pic{border-radius:12px;box-shadow:0 6px 16px rgba(0,0,0,.1);transition:transform .2s ease}
+      .pl-card:hover .pl-pic{transform:translateY(-4px)}
+      .pl-card p{font-size:13px;margin-top:9px}
+      /* 每日推荐：桌面双列 */
+      .hscroll.hs-daily{grid-template-columns:repeat(2,1fr)}
+      .mini-song{flex:none;border-radius:12px;padding:10px;box-shadow:none;border:1px solid var(--line)}
+      .mini-song:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,.08)}
+      /* 歌手：桌面一排 8 个 */
+      .hscroll.hs-artist{grid-template-columns:repeat(8,1fr)}
+      .artist-card{flex:none}
+      .artist-card img{width:84px;height:84px;transition:transform .2s ease}
+      .artist-card:hover img{transform:scale(1.06)}
+      /* 区块标题更精致 */
+      .disc-sec{margin-top:28px}
+      .disc-sec-head h2{font-size:20px}
+      .disc-sec-head span{font-size:13px;cursor:pointer}
+      .disc-sec-head span:hover{color:var(--accent)}
+      /* 播放器：桌面居中宽条 */
+      .player-inner{width:min(1080px,100%)}
+      .player-row{grid-template-columns:56px minmax(0,1fr) auto;gap:16px}
+      .player .cover{width:56px;height:56px}
+      /* 歌曲列表卡片 */
+      .song{border-radius:14px;margin:3px 8px;padding:10px 14px}
+      /* 底部导航：桌面隐藏文字更紧凑 */
+      .bottom-nav{max-width:640px;margin:0 auto;border-radius:16px 16px 0 0;border:1px solid var(--line);border-bottom:0;box-shadow:0 -4px 20px rgba(0,0,0,.06)}
+    }
+    /* 手机端微调：播放器更紧凑 */
+    @media (max-width:767px){
+      .player{box-shadow:0 -4px 16px rgba(0,0,0,.08)}
+      .banner-card b{font-size:15px}
+      .disc-sec-head h2{font-size:17px}
+    }
 </style>
 </head>
 <body>
@@ -2742,19 +2801,19 @@ body{background:linear-gradient(180deg,#fafafa 0,var(--bg) 220px)}
         var daily=(d.daily&&d.daily.length)?d.daily:d.newSongs;
         if(daily.length){
           state._dailySongs=daily;
-          html+='<div class="disc-sec"><div class="disc-sec-head"><h2>'+((d.daily&&d.daily.length)?'每日推荐':'新歌速递')+'</h2><span>点一首开始听</span></div><div class="hscroll">'
+          html+='<div class="disc-sec"><div class="disc-sec-head"><h2>'+((d.daily&&d.daily.length)?'每日推荐':'新歌速递')+'</h2><span>点一首开始听</span></div><div class="hscroll hs-daily">'
             +daily.slice(0,12).map(function(sg,i){return miniSong(sg,i,'daily');}).join('')+'</div></div>';
         }
         if(d.playlists.length){
-          html+='<div class="disc-sec"><div class="disc-sec-head"><h2>推荐歌单</h2><span data-goto="playlists">更多 ›</span></div><div class="hscroll">'
+          html+='<div class="disc-sec"><div class="disc-sec-head"><h2>推荐歌单</h2><span data-goto="playlists">更多 ›</span></div><div class="hscroll hs-pl">'
             +d.playlists.map(plCard).join('')+'</div></div>';
         }
         if(d.toplists.length){
-          html+='<div class="disc-sec" id="discCharts"><div class="disc-sec-head"><h2>排行榜</h2></div><div class="hscroll">'
+          html+='<div class="disc-sec" id="discCharts"><div class="disc-sec-head"><h2>排行榜</h2></div><div class="hscroll hs-pl">'
             +d.toplists.map(plCard).join('')+'</div></div>';
         }
         if(d.artists.length){
-          html+='<div class="disc-sec" id="discArtists"><div class="disc-sec-head"><h2>热门歌手</h2></div><div class="hscroll">'
+          html+='<div class="disc-sec" id="discArtists"><div class="disc-sec-head"><h2>热门歌手</h2></div><div class="hscroll hs-artist">'
             +d.artists.map(function(a){return '<button class="artist-card" data-artist-id="'+a.id+'" type="button"><img class="cover" src="'+picUrl(a.pic,160)+'" alt="" decoding="async" referrerpolicy="no-referrer"><p>'+escapeHtml(a.name)+'</p></button>';}).join('')
             +'</div></div>';
         }
