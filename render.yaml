@@ -5,4 +5,11 @@ services:
     buildCommand: "npm install"
     startCommand: npm start
     plan: free
-    region: singapore
+    region: oregon
+    envVars:
+      - key: RENDER_API_KEY
+        sync: false
+      - key: RENDER_SERVICE_ID
+        sync: false
+      - key: NETEASE_AUTH_ENC
+        sync: false
