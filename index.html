@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2027.01.01.4">
+  <meta name="xy-version" content="2027.01.01.5">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#ef7aa5">
   <meta name="mobile-web-app-capable" content="yes">
@@ -15,7 +15,7 @@
   <link rel="preconnect" href="//music.163.com">
   <title>小源音乐</title>
   <style>
-    /* ===== 小源音乐 v2027.01.01.4：网易云音乐式排版，主题固定樱花粉 ===== */
+    /* ===== 小源音乐：网易云音乐式排版，主题固定樱花粉 ===== */
     :root{
       --bg:#f6f6f8; --card:#fff; --chip:#f1f1f4;
       --text:#1b1b1f; --muted:#7d7d88; --soft:#b6b6c0;
@@ -471,42 +471,6 @@
       .banner-row{display:grid;grid-template-columns:repeat(3,1fr);overflow:visible}
       .banner-card{flex:none}
     }
-    /* ---- 笔记（只读双列瀑布流） ---- */
-    .notes-head{display:flex;align-items:center;justify-content:space-between;padding:6px 2px 12px}
-    .notes-head h2{margin:0;font-size:20px;font-weight:800}
-    .notes-head small{display:block;color:var(--muted);font-size:12px;font-weight:400;margin-top:3px}
-    .notes-refresh{border:0;border-radius:999px;background:var(--accent-soft);color:var(--accent);
-      font-weight:700;font-size:13px;padding:8px 16px;flex:none}
-    .notes-refresh:active{transform:scale(.95)}
-    .notes-waterfall{columns:2;column-gap:12px}
-    @media (min-width:900px){.notes-waterfall{columns:4}}
-    .note-card{display:block;width:100%;text-align:left;border:0;padding:0;margin:0 0 12px;
-      background:var(--card);border-radius:14px;overflow:hidden;box-shadow:var(--shadow);
-      break-inside:avoid;-webkit-column-break-inside:avoid;color:var(--text)}
-    .note-card:active{transform:scale(.985)}
-    .note-cover{display:block;width:100%;object-fit:cover;background:var(--chip)}
-    .note-body{padding:10px 11px 11px}
-    .note-title{font-size:14px;font-weight:700;line-height:1.45;display:-webkit-box;
-      -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-    .note-meta{display:flex;align-items:center;gap:6px;margin-top:9px;color:var(--muted);font-size:12px}
-    .note-meta img{width:20px;height:20px;border-radius:50%;object-fit:cover;flex:none;background:var(--chip)}
-    .note-meta .nick{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .note-like{flex:none;color:var(--accent);font-weight:600}
-    .note-detail-imgs img{display:block;width:100%;border-radius:16px;margin-bottom:10px;background:var(--chip)}
-    .note-detail-title{font-size:19px;font-weight:800;line-height:1.5;margin:14px 2px 8px}
-    .note-detail-desc{font-size:15px;line-height:1.75;color:var(--text);margin:0 2px;white-space:pre-wrap;word-break:break-word}
-    .note-detail-author{display:flex;align-items:center;gap:9px;margin:16px 2px 4px;color:var(--muted);font-size:13px}
-    .note-detail-author img{width:34px;height:34px;border-radius:50%;object-fit:cover;background:var(--chip)}
-    .note-detail-author b{color:var(--text);font-size:14px}
-    .note-song{display:flex;align-items:center;gap:11px;width:100%;text-align:left;border:0;
-      background:var(--accent-soft);border-radius:14px;padding:10px 12px;margin-top:16px;color:var(--text)}
-    .note-song img{width:44px;height:44px;border-radius:9px;object-fit:cover;flex:none;background:var(--chip)}
-    .note-song .ns-main{flex:1;min-width:0}
-    .note-song .ns-name{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .note-song .ns-artist{color:var(--muted);font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .note-song .ns-play{flex:none;width:36px;height:36px;border-radius:50%;background:var(--accent);
-      color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px}
-    .note-back{border:0;background:none;color:var(--accent);font-weight:700;font-size:14px;padding:4px 0 12px}
 </style>
 </head>
 <body>
@@ -514,7 +478,7 @@
 
   <main class="app">
     <div class="top">
-      <div class="brand"><span>发现音乐</span></div>
+      <div class="brand"><span>小源音乐</span></div>
       <div class="top-actions">
         <form class="search" id="searchForm">
           <input id="keyword" type="search" autocomplete="off" enterkeyhint="search" placeholder="搜索歌曲、歌手或关键词" aria-label="搜索歌曲、歌手或关键词">
@@ -2367,7 +2331,6 @@
           +'<button class="shortcut" data-short="charts" type="button"><i><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg></i>排行榜</button>'
           +'<button class="shortcut" data-short="playlists" type="button"><i><svg viewBox="0 0 24 24"><path d="M4 6h13M4 12h13M4 18h9"/><polygon points="17,15 21,18 17,21"/></svg></i>歌单</button>'
           +'<button class="shortcut" data-short="artists" type="button"><i><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg></i>歌手</button>'
-          +'<button class="shortcut" data-short="notes" type="button"><i><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h6M9 16h6"/></svg></i>笔记</button>'
           +'</div>';
         var daily=(d.daily&&d.daily.length)?d.daily:d.newSongs;
         if(daily.length){
@@ -2394,104 +2357,8 @@
         if(!discoverDataCache){ try{ var c=JSON.parse(localStorage.getItem('xym_discover_cache')||'null'); if(c&&c.data&&c.data.playlists){ discoverDataCache=c.data; renderDiscover(); } }catch(_){} }
         fetchJsonRetry(API+'/api/discover',2).then(function(d){
           discoverDataCache=d; renderDiscover();
-          setTimeout(prefetchNotes, 1500); // 空闲预拉笔记，点进去秒开
           try{ localStorage.setItem('xym_discover_cache',JSON.stringify({time:Date.now(),data:d})); }catch(_){}
         }).catch(function(){ var b=$('discover'); if(b&&!discoverDataCache) b.innerHTML='<div class="empty"><strong>发现页加载失败</strong>检查网络后刷新页面重试</div>'; });
-      }
-      // ---- 笔记（只读：实时同步网易云笔记流，无评论/点赞/发布等写操作） ----
-      var notesData=null, notesDataAt=0, notesPrefetching=false;
-      function notesSkeleton(){
-        var cards=''; for(var i=0;i<6;i++){ cards+='<div class="note-card" aria-hidden="true"><div class="note-cover" style="aspect-ratio:'+(i%2?'3/4':'1/1')+';background:var(--accent-soft)"></div><span class="note-body" style="display:block"><span class="note-title" style="color:transparent;background:var(--accent-soft);border-radius:6px">加载中加载中</span></span></div>'; }
-        return '<div class="notes-head"><div><h2>笔记</h2><small>实时同步 · 只看不评</small></div></div><div class="notes-waterfall">'+cards+'</div>';
-      }
-      function prefetchNotes(){
-        if(notesPrefetching||(notesData&&Date.now()-notesDataAt<60000)) return;
-        notesPrefetching=true;
-        fetchJsonRetry(API+'/api/notes',2).then(function(d){
-          if(d&&d.notes&&d.notes.length){ notesData=d.notes; notesDataAt=Date.now(); }
-        }).catch(function(){}).then(function(){ notesPrefetching=false; });
-      }
-      function noteImg(url,w){
-        if(!url) return coverFallback;
-        var u=String(url).split('?')[0];
-        // 笔记封面原图多为大PNG，imageView转WebP后体积降到约1/14（实测222KB→15KB）
-        u+= '?imageView&thumbnail='+w+'x0&type=webp&quality=75';
-        return API+'/api/img?url='+encodeURIComponent(u);
-      }
-      function noteCard(n){
-        var ratio=(n.coverWidth&&n.coverHeight)?(' style="aspect-ratio:'+n.coverWidth+'/'+n.coverHeight+'"'):'';
-        return '<button class="note-card" data-note-id="'+escapeHtml(n.id)+'" type="button">'
-          +'<img class="note-cover" src="'+noteImg(n.cover,300)+'"'+ratio+' alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">'
-          +'<span class="note-body" style="display:block"><span class="note-title">'+escapeHtml(n.title)+'</span>'
-          +'<span class="note-meta"><img src="'+noteImg(n.author.avatar,48)+'" alt="" loading="lazy">'
-          +'<span class="nick">'+escapeHtml(n.author.nickname)+'</span>'
-          +'<span class="note-like">♥ '+fmtCount(n.likedCount)+'</span></span></span></button>';
-      }
-      function bindNoteCards(root){
-        if(!root) return;
-        Array.prototype.forEach.call(root.querySelectorAll('[data-note-id]'),function(card){
-          if(card.dataset.bound) return; card.dataset.bound='1';
-          card.addEventListener('click',function(){ openNoteDetail(card.dataset.noteId); });
-        });
-      }
-      function renderNotes(){
-        var head='<div class="notes-head"><div><h2>笔记</h2><small>实时同步 · 只看不评</small></div>'
-          +'<button class="notes-refresh" id="notesRefresh" type="button">刷新</button></div>';
-        if(!notesData||!notesData.length){
-          showWorkspace(head+'<div class="empty"><strong>笔记暂时加载不出来</strong><br>检查网络后点刷新重试</div>');
-        }else{
-          // 先渲染首屏12张，其余空闲时分批补，避免一次塞满DOM卡顿
-          var first=notesData.slice(0,12), rest=notesData.slice(12);
-          showWorkspace(head+'<div class="notes-waterfall" id="notesWaterfall">'+first.map(noteCard).join('')+'</div>');
-          if(rest.length){
-            var appendRest=function(){
-              var box=$('notesWaterfall'); if(!box) return;
-              var tmp=document.createElement('div'); tmp.innerHTML=rest.map(noteCard).join('');
-              while(tmp.firstChild) box.appendChild(tmp.firstChild);
-              bindNoteCards(box);
-            };
-            if(window.requestIdleCallback) requestIdleCallback(appendRest,{timeout:800});
-            else setTimeout(appendRest,120);
-          }
-        }
-        var rb=$('notesRefresh'); if(rb) rb.addEventListener('click',function(){ openNotes(true); });
-        bindNoteCards($('workspacePanel'));
-      }
-      function openNotes(force){
-        if(notesData&&notesData.length&&!force){
-          renderNotes();
-          if(Date.now()-notesDataAt>=60000) prefetchNotes(); // 后台更新，下次进来是新的
-          return;
-        }
-        if(!notesData||!notesData.length) showWorkspace(notesSkeleton());
-        else { var rb=$('notesRefresh'); if(rb){ rb.textContent='刷新中'; rb.disabled=true; } }
-        fetchJsonRetry(API+'/api/notes'+(force?'?refresh=1&t='+Date.now():''),2).then(function(d){
-          if(d&&d.notes&&d.notes.length){ notesData=d.notes; notesDataAt=Date.now(); }
-          renderNotes();
-        }).catch(function(){ notesData=notesData||[]; renderNotes(); });
-      }
-      function openNoteDetail(id){
-        var n=null;
-        (notesData||[]).forEach(function(x){ if(String(x.id)===String(id)) n=x; });
-        if(!n){ openNotes(false); return; }
-        var imgs=(n.images&&n.images.length?n.images:[n.cover]).map(function(u){
-          return '<img src="'+noteImg(u,640)+'" alt="" decoding="async" referrerpolicy="no-referrer">';
-        }).join('');
-        var songHtml=n.song?('<button class="note-song" id="noteSongPlay" type="button">'
-          +'<img src="'+noteImg(n.song.pic,100)+'" alt="">'
-          +'<span class="ns-main"><span class="ns-name" style="display:block">'+escapeHtml(n.song.name)+'</span>'
-          +'<span class="ns-artist" style="display:block">'+escapeHtml(n.song.artist)+'</span></span>'
-          +'<span class="ns-play">▶</span></button>'):'';
-        showWorkspace('<button class="note-back" id="noteBack" type="button">‹ 返回笔记</button>'
-          +'<div class="note-detail-imgs">'+imgs+'</div>'
-          +'<div class="note-detail-title">'+escapeHtml(n.title)+'</div>'
-          +(n.desc&&n.desc!==n.title?'<p class="note-detail-desc">'+escapeHtml(n.desc)+'</p>':'')
-          +'<div class="note-detail-author"><img src="'+noteImg(n.author.avatar,64)+'" alt="">'
-          +'<span><b>'+escapeHtml(n.author.nickname)+'</b><br>♥ '+fmtCount(n.likedCount)+(n.playCount?' · 播放 '+fmtCount(n.playCount):'')+'</span></div>'
-          +songHtml);
-        $('noteBack').addEventListener('click',function(){ renderNotes(); });
-        var sp=$('noteSongPlay');
-        if(sp&&n.song) sp.addEventListener('click',function(){ playAt(0,{list:[n.song]}); });
       }
       var _wsSeq=0;
       function showWorkspace(html){
@@ -2747,8 +2614,6 @@
         if(state.favorite.length){
           html+='<div class="disc-sec-head"><h2>我喜欢的音乐</h2><span data-my="favbatch">批量管理</span><span data-my="favorite">全部 ›</span></div>'+songRows(state.favorite.slice(0,10));
         }
-        var ver=(document.querySelector('meta[name="xy-version"]')||{}).content||'';
-        html+='<div style="text-align:center;color:var(--muted);font-size:12px;padding:22px 0 8px">小源音乐 v'+ver+'</div>';
         showWorkspace(html);
         bindWorkspaceSongs(state.favorite.slice(0,10));
         Array.prototype.forEach.call($('workspacePanel').querySelectorAll('[data-my]'),function(el){
@@ -2887,7 +2752,6 @@
           else if(k==='playlists') switchTab('playlists');
           else if(k==='charts'){ var c=$('discCharts'); if(c) c.scrollIntoView({behavior:'smooth'}); }
           else if(k==='artists'){ var a=$('discArtists'); if(a) a.scrollIntoView({behavior:'smooth'}); }
-          else if(k==='notes'){ openNotes(false); }
           return;
         }
         var go=e.target.closest('[data-goto]');

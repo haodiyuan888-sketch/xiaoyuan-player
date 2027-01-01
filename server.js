@@ -57,7 +57,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2027.01.01.4';
+const APP_VERSION = '2027.01.01.5';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -213,11 +213,6 @@ function thumbUrl(pic, size) {
   if (!pic) return '';
   const u = String(pic).split('?')[0];
   return (u.includes('music.126.net') || u.includes('music.163.com')) ? u + '?param=' + size + 'y' + size : '';
-}
-function noteThumbUrl(pic, w) {
-  if (!pic) return '';
-  const u = String(pic).split('?')[0];
-  return u + '?imageView&thumbnail=' + w + 'x0&type=webp&quality=75';
 }
 
 function md5Hex(str) { return crypto.createHash('md5').update(String(str)).digest('hex'); }
@@ -886,94 +881,6 @@ function readBody(req) {
 }
 
 
-// ========== 笔记（网易云 mlog 笔记流，只读） ==========
-// 数据源：interface.music.163.com eapi /api/mlog/rcmd/feed/list（type=2 推荐流），
-// 2027-01-01 实测匿名可返回真实笔记（标题/封面/作者/点赞/关联歌曲）。
-// 只读：本服务只拉取展示，不提供评论/点赞/发布/关注等任何写接口。
-function eapiParams(url, obj) {
-  const text = JSON.stringify(obj);
-  const digest = crypto.createHash('md5').update(`nobody${url}use${text}md5forencrypt`).digest('hex');
-  const data = `${url}-36cd479b6b5-${text}-36cd479b6b5-${digest}`;
-  const cipher = crypto.createCipheriv('aes-128-ecb', Buffer.from('e82ckenh8dichen8'), null);
-  return Buffer.concat([cipher.update(data, 'utf8'), cipher.final()]).toString('hex').toUpperCase();
-}
-let notesCache = { time: 0, data: null };
-let notesInflight = null;
-async function fetchNotes(force) {
-  if (notesCache.data && !force) {
-    // 先返缓存秒开，超过45秒后台刷新保实时；刷新按钮 force 才等新数据
-    if (Date.now() - notesCache.time >= 45 * 1000) fetchNotesFresh().catch(() => {});
-    return notesCache.data;
-  }
-  if (force && notesCache.data) {
-    // 强制刷新最多等6秒，超时先给缓存、后台继续拉，不让手机干等
-    return Promise.race([
-      fetchNotesFresh().catch(() => notesCache.data),
-      new Promise((r) => setTimeout(() => r(notesCache.data), 6000)),
-    ]);
-  }
-  return fetchNotesFresh();
-}
-async function fetchNotesFresh() {
-  if (notesInflight) return notesInflight;
-  notesInflight = fetchNotesUpstream().finally(() => { notesInflight = null; });
-  return notesInflight;
-}
-async function fetchNotesUpstream() {
-  const apiPath = '/api/mlog/rcmd/feed/list';
-  const payload = { id: 0, type: 2, rcmdType: 0, limit: 30, extInfo: '{}' };
-  const resp = await fetch('https://interface.music.163.com/eapi/mlog/rcmd/feed/list', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
-      Referer: 'https://music.163.com/',
-      Cookie: 'os=android; appver=8.10.81; channel=netease',
-    },
-    body: 'params=' + encodeURIComponent(eapiParams(apiPath, payload)),
-    signal: AbortSignal.timeout(8000),
-  });
-  const json = await resp.json().catch(() => null);
-  const feeds = (json && json.data && json.data.feeds) || [];
-  const notes = feeds.map((feed) => {
-    const r = (feed && feed.resource) || {};
-    const base = r.mlogBaseData || {};
-    const ext = r.mlogExtVO || {};
-    const user = r.userProfile || {};
-    const graphicPics = ((base.graphic && base.graphic.pics) || [])
-      .map((p) => fixHttpUrl((p && (p.url || p.picUrl || p.imageUrl)) || '')).filter(Boolean);
-    const cover = fixHttpUrl(base.coverUrl || (base.video && base.video.coverUrl) || graphicPics[0] || '');
-    const song = ext.song && ext.song.id ? {
-      id: String(ext.song.id), source: 'netease', provider: 'netease',
-      name: String(ext.song.name || ''),
-      artist: ((ext.song.artists || []).map((a) => a.artistName || a.name).filter(Boolean).join(' / ')),
-      album: String(ext.song.albumName || ''),
-      pic: fixHttpUrl(ext.song.coverUrl || ''),
-      duration: Math.round(Number(ext.song.duration || 0) / 1000),
-    } : null;
-    return {
-      id: String(base.id || feed.id || ''),
-      title: String(base.originalTitle || base.text || ''),
-      desc: String(base.desc || ''),
-      cover,
-      coverWidth: Number(base.coverWidth || 0),
-      coverHeight: Number(base.coverHeight || 0),
-      images: graphicPics.length ? graphicPics : (cover ? [cover] : []),
-      author: { nickname: String(user.nickname || ''), avatar: fixHttpUrl(user.avatarUrl || '') },
-      likedCount: Number(ext.likedCount || 0),
-      playCount: Number(ext.playCount || 0),
-      pubTime: Number(base.pubTime || 0),
-      duration: Math.round(Number(base.duration || 0) / 1000),
-      song,
-    };
-  }).filter((n) => n.id && n.title && n.cover);
-  if (!notes.length) throw new Error('笔记数据为空');
-  const out = { notes, updatedAt: Date.now() };
-  notesCache = { time: Date.now(), data: out };
-  warmImages(notes.slice(0, 14).map((n) => noteThumbUrl(n.cover, 300)));
-  return out;
-}
-
 // ========== API 路由 ==========
 
 async function handleApi(req, res, pathname, query) {
@@ -1027,15 +934,6 @@ async function handleApi(req, res, pathname, query) {
   if (pathname === '/api/discover') {
     try { writeJson(res, 200, await discoverData()); }
     catch { writeJson(res, 200, { playlists: [], toplists: [], artists: [], newSongs: [], daily: [] }); }
-    return true;
-  }
-  // 笔记（只读，实时同步网易云 mlog 笔记流，45 秒短缓存；refresh=1 强制刷新）
-  if (pathname === '/api/notes') {
-    try { writeJson(res, 200, await fetchNotes(query.get('refresh') === '1')); }
-    catch {
-      if (notesCache.data) writeJson(res, 200, notesCache.data);
-      else writeJson(res, 502, { notes: [], error: '笔记加载失败' });
-    }
     return true;
   }
   // 分类搜索（歌曲/专辑/歌手/歌单）
@@ -1300,6 +1198,5 @@ http
   .listen(PORT, () => {
     console.log(`小源音乐已启动：http://localhost:${PORT}`);
   });
-// 启动预热：发现页+笔记+首屏图片先抓进缓存，第一位打开的人不用等冷启动回源
-setTimeout(() => { discoverData().catch(() => {}); fetchNotesFresh().catch(() => {}); }, 1500);
-setInterval(() => { fetchNotesFresh().catch(() => {}); }, 90 * 1000).unref?.();
+// 启动预热：发现页+首屏图片先抓进缓存，第一位打开的人不用等冷启动回源
+setTimeout(() => { discoverData().catch(() => {}); }, 1500);
