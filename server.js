@@ -57,7 +57,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2027.01.01.5';
+const APP_VERSION = '2027.01.01.6';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -220,10 +220,85 @@ function md5Hex(str) { return crypto.createHash('md5').update(String(str)).diges
 // ========== 网易云扫码登录（小源用网易云App扫一下，别人打开网站也能听VIP） ==========
 let neteaseAuth = null;
 let neteaseDebug = '';
+// ---- 会员登录持久化：凭证 AES-256-GCM 加密后存 Render 环境变量 NETEASE_AUTH_ENC ----
+// 免费服务器硬盘是临时的，部署/重启会清掉 data/ 里的登录文件；环境变量存在 Render
+// 平台侧，部署/重启后还在，启动时读回即可免扫码。密钥由 RENDER_API_KEY 派生，不另设变量。
+// 安全红线：凭证、API key、密文绝不打印日志、绝不经接口返回前端、绝不进仓库。
+let lastPersistedAuthFp = ''; // 上次已写入环境变量（或从环境变量读回）的凭证指纹，防重复写入
+let persistInFlight = false;
+function authFingerprint(cookie) {
+  return crypto.createHash('sha256').update(String(cookie || '')).digest('hex');
+}
+function authEncKey() {
+  const k = process.env.RENDER_API_KEY || '';
+  if (!k) return null;
+  return crypto.createHash('sha256').update('xiaoyuan-netease-auth:' + k).digest();
+}
+function encryptAuth(auth) {
+  const key = authEncKey();
+  if (!key || !auth || !auth.cookie) return '';
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const ct = Buffer.concat([cipher.update(JSON.stringify(auth), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return ['v1', iv.toString('base64url'), tag.toString('base64url'), ct.toString('base64url')].join('.');
+}
+function decryptAuth(enc) {
+  try {
+    const key = authEncKey();
+    if (!key || !enc) return null;
+    const parts = String(enc).split('.');
+    if (parts.length !== 4 || parts[0] !== 'v1') return null;
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(parts[1], 'base64url'));
+    decipher.setAuthTag(Buffer.from(parts[2], 'base64url'));
+    const plain = Buffer.concat([decipher.update(Buffer.from(parts[3], 'base64url')), decipher.final()]).toString('utf8');
+    const auth = JSON.parse(plain);
+    return auth && auth.cookie ? auth : null;
+  } catch { return null; }
+}
+// 把当前凭证加密写入 Render 环境变量。Render API 改环境变量不会自动触发部署
+// （官方文档：变更需另行调用部署接口才生效），且指纹相同跳过，不会形成部署循环。
+// 失败只记状态码日志，绝不打印凭证/密钥/密文，不影响播放。
+function persistAuthToRender() {
+  try {
+    const apiKey = process.env.RENDER_API_KEY || '';
+    const serviceId = process.env.RENDER_SERVICE_ID || '';
+    if (!apiKey || !serviceId || !neteaseAuth || !neteaseAuth.cookie) return;
+    const fp = authFingerprint(neteaseAuth.cookie);
+    if (fp === lastPersistedAuthFp || persistInFlight) return;
+    const enc = encryptAuth(neteaseAuth);
+    if (!enc) return;
+    persistInFlight = true;
+    const base = process.env.RENDER_API_BASE_URL || 'https://api.render.com';
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 10000);
+    fetch(base + '/v1/services/' + encodeURIComponent(serviceId) + '/env-vars/NETEASE_AUTH_ENC', {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ value: enc }),
+      signal: ctrl.signal,
+    }).then((resp) => {
+      if (resp.ok) { lastPersistedAuthFp = fp; console.log('netease auth persisted to env'); }
+      else console.log('netease auth persist failed: HTTP ' + resp.status);
+    }).catch((e) => {
+      console.log('netease auth persist failed: ' + (e && e.name ? e.name : 'error'));
+    }).finally(() => { clearTimeout(timer); persistInFlight = false; });
+  } catch {}
+}
+// 启动加载顺序：环境变量（持久）→ 本地 data 文件 → 之后浏览器恢复。任一失败安静回退。
 try {
-  const saved = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'netease-auth.json'), 'utf8'));
-  if (saved && saved.cookie) neteaseAuth = saved;
+  const fromEnv = decryptAuth(process.env.NETEASE_AUTH_ENC || '');
+  if (fromEnv) {
+    neteaseAuth = fromEnv;
+    lastPersistedAuthFp = authFingerprint(fromEnv.cookie);
+  }
 } catch {}
+if (!neteaseAuth) {
+  try {
+    const saved = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'netease-auth.json'), 'utf8'));
+    if (saved && saved.cookie) neteaseAuth = saved;
+  } catch {}
+}
 function neteaseLoggedIn() { return Boolean(neteaseAuth && neteaseAuth.cookie); }
 function neAuthHeaders() {
   return neteaseLoggedIn() ? { ...NETEASE_HEADERS, Cookie: neteaseAuth.cookie } : NETEASE_HEADERS;
@@ -287,6 +362,7 @@ function neRestoreFromCookie(req) {
     if (saved && saved.cookie) {
       neteaseAuth = saved;
       try { fs.writeFileSync(path.join(DATA_DIR, 'netease-auth.json'), JSON.stringify(neteaseAuth)); } catch {}
+      persistAuthToRender();
     }
   } catch {}
 }
@@ -357,6 +433,7 @@ async function neteaseQrCheck(key) {
     if (parts.some((x) => x.startsWith('MUSIC_U='))) {
       neteaseAuth = { cookie: parts.join('; '), time: Date.now() };
       try { fs.writeFileSync(path.join(DATA_DIR, 'netease-auth.json'), JSON.stringify(neteaseAuth)); } catch {}
+      persistAuthToRender();
       playUrlCache.clear();
     }
   }
@@ -1126,6 +1203,7 @@ async function handleApi(req, res, pathname, query) {
       if (saved && saved.cookie) {
         neteaseAuth = saved;
         try { fs.writeFileSync(path.join(DATA_DIR, 'netease-auth.json'), JSON.stringify(neteaseAuth)); } catch {}
+        persistAuthToRender();
         res.setHeader('Set-Cookie', `xy_ne=${neAuthCookieValue()}; Path=/; Max-Age=${180 * 24 * 3600}; HttpOnly; Secure; SameSite=Lax`);
       }
     } catch {}
