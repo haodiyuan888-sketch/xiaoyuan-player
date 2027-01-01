@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="xy-version" content="2027.01.01.3">
+  <meta name="xy-version" content="2027.01.01.4">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#ef7aa5">
   <meta name="mobile-web-app-capable" content="yes">
@@ -15,7 +15,7 @@
   <link rel="preconnect" href="//music.163.com">
   <title>小源音乐</title>
   <style>
-    /* ===== 小源音乐 v2027.01.01.3：网易云音乐式排版，主题固定樱花粉 ===== */
+    /* ===== 小源音乐 v2027.01.01.4：网易云音乐式排版，主题固定樱花粉 ===== */
     :root{
       --bg:#f6f6f8; --card:#fff; --chip:#f1f1f4;
       --text:#1b1b1f; --muted:#7d7d88; --soft:#b6b6c0;
@@ -901,9 +901,19 @@
           playRow(row);
         }
       });
+      // 手指按下歌曲行就预取播放链，点击完成时服务端已备好，出声更快
+      var _pfAt={};
+      document.addEventListener('pointerdown', function (event) {
+        var row=event.target&&event.target.closest?event.target.closest('.song[data-id]'):null;
+        if(!row) return;
+        var id=row.dataset.id; if(!id) return;
+        var now=Date.now(); if(_pfAt[id]&&now-_pfAt[id]<60000) return;
+        _pfAt[id]=now;
+        fetch(API+'/api/prefetch?id='+encodeURIComponent(id)+'&quality='+state.quality).catch(function(){});
+      }, true);
       document.addEventListener('error', function (event) {
         var img = event.target;
-        if (!img || !img.classList || !img.classList.contains('cover')) return;
+        if (!img || img.tagName !== 'IMG') return;
         // 直连 CDN 失败先走同源代理重试一次，再用占位图，不直接放弃
         if (!img.dataset.proxyTried && /^https?:/.test(img.src) && img.src.indexOf('/api/img') === -1) {
           img.dataset.proxyTried = '1';
@@ -2340,7 +2350,7 @@
         if(!pool.length) return fallback||'';
         return pool[Math.floor(Math.random()*pool.length)];
       }
-      function plCard(pl){ return '<button class="pl-card" data-pl-id="'+pl.id+'" type="button"><span class="pl-pic"><img class="cover" src="'+picUrl(randomPic(pl.covers,pl.pic),240)+'" alt="" decoding="async" referrerpolicy="no-referrer">'+(pl.playCount?'<span class="pl-plays">▶ '+fmtCount(pl.playCount)+'</span>':'')+(pl.chart?'<span class="pl-chart-badge">'+escapeHtml(pl.name)+'</span>':'')+'</span><p>'+escapeHtml(pl.name)+'</p></button>'; }
+      function plCard(pl){ return '<button class="pl-card" data-pl-id="'+pl.id+'" type="button"><span class="pl-pic"><img class="cover" src="'+picUrl(randomPic(pl.covers,pl.pic),200)+'" alt="" decoding="async" referrerpolicy="no-referrer">'+(pl.playCount?'<span class="pl-plays">▶ '+fmtCount(pl.playCount)+'</span>':'')+(pl.chart?'<span class="pl-chart-badge">'+escapeHtml(pl.name)+'</span>':'')+'</span><p>'+escapeHtml(pl.name)+'</p></button>'; }
       function miniSong(song,idx,listName){ return '<button class="mini-song" data-mini="'+listName+'" data-idx="'+idx+'" data-id="'+song.id+'" type="button"><img src="'+imageUrl(song,100)+'" alt="" loading="lazy"><span><b>'+escapeHtml(song.name||'')+'</b><small>'+escapeHtml(song.artist||'')+'</small></span></button>'; }
       var discoverDataCache=null;
       function renderDiscover(){
@@ -2349,7 +2359,7 @@
         var d=discoverDataCache, html='';
         if(d.playlists.length){
           html+='<div class="banner-row">'+d.playlists.slice(0,5).map(function(pl){
-            return '<button class="banner-card" data-pl-id="'+pl.id+'" type="button"><img class="cover" src="'+picUrl(pl.pic,640)+'" alt="" decoding="async" referrerpolicy="no-referrer"><b>'+escapeHtml(pl.name)+'</b></button>';
+            return '<button class="banner-card" data-pl-id="'+pl.id+'" type="button"><img class="cover" src="'+picUrl(pl.pic,480)+'" alt="" decoding="async" referrerpolicy="no-referrer"><b>'+escapeHtml(pl.name)+'</b></button>';
           }).join('')+'</div>';
         }
         html+='<div class="shortcut-row">'
@@ -2375,34 +2385,54 @@
         }
         if(d.artists.length){
           html+='<div class="disc-sec" id="discArtists"><div class="disc-sec-head"><h2>热门歌手</h2></div><div class="hscroll hs-artist">'
-            +d.artists.map(function(a){return '<button class="artist-card" data-artist-id="'+a.id+'" type="button"><img class="cover" src="'+picUrl(a.pic,160)+'" alt="" decoding="async" referrerpolicy="no-referrer"><p>'+escapeHtml(a.name)+'</p></button>';}).join('')
+            +d.artists.map(function(a){return '<button class="artist-card" data-artist-id="'+a.id+'" type="button"><img class="cover" src="'+picUrl(a.pic,120)+'" alt="" decoding="async" referrerpolicy="no-referrer"><p>'+escapeHtml(a.name)+'</p></button>';}).join('')
             +'</div></div>';
         }
         box.innerHTML=html;
       }
       function loadDiscover(){
         if(!discoverDataCache){ try{ var c=JSON.parse(localStorage.getItem('xym_discover_cache')||'null'); if(c&&c.data&&c.data.playlists){ discoverDataCache=c.data; renderDiscover(); } }catch(_){} }
-        fetchJsonRetry(API+'/api/discover').then(function(d){
+        fetchJsonRetry(API+'/api/discover',2).then(function(d){
           discoverDataCache=d; renderDiscover();
+          setTimeout(prefetchNotes, 1500); // 空闲预拉笔记，点进去秒开
           try{ localStorage.setItem('xym_discover_cache',JSON.stringify({time:Date.now(),data:d})); }catch(_){}
         }).catch(function(){ var b=$('discover'); if(b&&!discoverDataCache) b.innerHTML='<div class="empty"><strong>发现页加载失败</strong>检查网络后刷新页面重试</div>'; });
       }
       // ---- 笔记（只读：实时同步网易云笔记流，无评论/点赞/发布等写操作） ----
-      var notesData=null;
+      var notesData=null, notesDataAt=0, notesPrefetching=false;
+      function notesSkeleton(){
+        var cards=''; for(var i=0;i<6;i++){ cards+='<div class="note-card" aria-hidden="true"><div class="note-cover" style="aspect-ratio:'+(i%2?'3/4':'1/1')+';background:var(--accent-soft)"></div><span class="note-body" style="display:block"><span class="note-title" style="color:transparent;background:var(--accent-soft);border-radius:6px">加载中加载中</span></span></div>'; }
+        return '<div class="notes-head"><div><h2>笔记</h2><small>实时同步 · 只看不评</small></div></div><div class="notes-waterfall">'+cards+'</div>';
+      }
+      function prefetchNotes(){
+        if(notesPrefetching||(notesData&&Date.now()-notesDataAt<60000)) return;
+        notesPrefetching=true;
+        fetchJsonRetry(API+'/api/notes',2).then(function(d){
+          if(d&&d.notes&&d.notes.length){ notesData=d.notes; notesDataAt=Date.now(); }
+        }).catch(function(){}).then(function(){ notesPrefetching=false; });
+      }
       function noteImg(url,w){
         if(!url) return coverFallback;
         var u=String(url).split('?')[0];
-        u+= (u.indexOf('/obj/')!==-1) ? ('?imageView&thumbnail='+w+'x0') : ('?param='+w+'y0');
+        // 笔记封面原图多为大PNG，imageView转WebP后体积降到约1/14（实测222KB→15KB）
+        u+= '?imageView&thumbnail='+w+'x0&type=webp&quality=75';
         return API+'/api/img?url='+encodeURIComponent(u);
       }
       function noteCard(n){
         var ratio=(n.coverWidth&&n.coverHeight)?(' style="aspect-ratio:'+n.coverWidth+'/'+n.coverHeight+'"'):'';
         return '<button class="note-card" data-note-id="'+escapeHtml(n.id)+'" type="button">'
-          +'<img class="note-cover" src="'+noteImg(n.cover,420)+'"'+ratio+' alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">'
+          +'<img class="note-cover" src="'+noteImg(n.cover,300)+'"'+ratio+' alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">'
           +'<span class="note-body" style="display:block"><span class="note-title">'+escapeHtml(n.title)+'</span>'
-          +'<span class="note-meta"><img src="'+noteImg(n.author.avatar,60)+'" alt="" loading="lazy">'
+          +'<span class="note-meta"><img src="'+noteImg(n.author.avatar,48)+'" alt="" loading="lazy">'
           +'<span class="nick">'+escapeHtml(n.author.nickname)+'</span>'
           +'<span class="note-like">♥ '+fmtCount(n.likedCount)+'</span></span></span></button>';
+      }
+      function bindNoteCards(root){
+        if(!root) return;
+        Array.prototype.forEach.call(root.querySelectorAll('[data-note-id]'),function(card){
+          if(card.dataset.bound) return; card.dataset.bound='1';
+          card.addEventListener('click',function(){ openNoteDetail(card.dataset.noteId); });
+        });
       }
       function renderNotes(){
         var head='<div class="notes-head"><div><h2>笔记</h2><small>实时同步 · 只看不评</small></div>'
@@ -2410,19 +2440,33 @@
         if(!notesData||!notesData.length){
           showWorkspace(head+'<div class="empty"><strong>笔记暂时加载不出来</strong><br>检查网络后点刷新重试</div>');
         }else{
-          showWorkspace(head+'<div class="notes-waterfall">'+notesData.map(noteCard).join('')+'</div>');
+          // 先渲染首屏12张，其余空闲时分批补，避免一次塞满DOM卡顿
+          var first=notesData.slice(0,12), rest=notesData.slice(12);
+          showWorkspace(head+'<div class="notes-waterfall" id="notesWaterfall">'+first.map(noteCard).join('')+'</div>');
+          if(rest.length){
+            var appendRest=function(){
+              var box=$('notesWaterfall'); if(!box) return;
+              var tmp=document.createElement('div'); tmp.innerHTML=rest.map(noteCard).join('');
+              while(tmp.firstChild) box.appendChild(tmp.firstChild);
+              bindNoteCards(box);
+            };
+            if(window.requestIdleCallback) requestIdleCallback(appendRest,{timeout:800});
+            else setTimeout(appendRest,120);
+          }
         }
         var rb=$('notesRefresh'); if(rb) rb.addEventListener('click',function(){ openNotes(true); });
-        Array.prototype.forEach.call($('workspacePanel').querySelectorAll('[data-note-id]'),function(card){
-          card.addEventListener('click',function(){ openNoteDetail(card.dataset.noteId); });
-        });
+        bindNoteCards($('workspacePanel'));
       }
       function openNotes(force){
-        if(!force&&notesData){ renderNotes(); return; }
-        showWorkspace('<div class="notes-head"><div><h2>笔记</h2><small>实时同步 · 只看不评</small></div></div>'
-          +'<div class="empty">正在加载最新笔记...</div>');
-        fetchJsonRetry(API+'/api/notes'+(force?'?refresh=1&t='+Date.now():'')).then(function(d){
-          notesData=(d&&d.notes)||[];
+        if(notesData&&notesData.length&&!force){
+          renderNotes();
+          if(Date.now()-notesDataAt>=60000) prefetchNotes(); // 后台更新，下次进来是新的
+          return;
+        }
+        if(!notesData||!notesData.length) showWorkspace(notesSkeleton());
+        else { var rb=$('notesRefresh'); if(rb){ rb.textContent='刷新中'; rb.disabled=true; } }
+        fetchJsonRetry(API+'/api/notes'+(force?'?refresh=1&t='+Date.now():''),2).then(function(d){
+          if(d&&d.notes&&d.notes.length){ notesData=d.notes; notesDataAt=Date.now(); }
           renderNotes();
         }).catch(function(){ notesData=notesData||[]; renderNotes(); });
       }
@@ -2431,10 +2475,10 @@
         (notesData||[]).forEach(function(x){ if(String(x.id)===String(id)) n=x; });
         if(!n){ openNotes(false); return; }
         var imgs=(n.images&&n.images.length?n.images:[n.cover]).map(function(u){
-          return '<img src="'+noteImg(u,800)+'" alt="" decoding="async" referrerpolicy="no-referrer">';
+          return '<img src="'+noteImg(u,640)+'" alt="" decoding="async" referrerpolicy="no-referrer">';
         }).join('');
         var songHtml=n.song?('<button class="note-song" id="noteSongPlay" type="button">'
-          +'<img src="'+noteImg(n.song.pic,120)+'" alt="">'
+          +'<img src="'+noteImg(n.song.pic,100)+'" alt="">'
           +'<span class="ns-main"><span class="ns-name" style="display:block">'+escapeHtml(n.song.name)+'</span>'
           +'<span class="ns-artist" style="display:block">'+escapeHtml(n.song.artist)+'</span></span>'
           +'<span class="ns-play">▶</span></button>'):'';
@@ -2442,7 +2486,7 @@
           +'<div class="note-detail-imgs">'+imgs+'</div>'
           +'<div class="note-detail-title">'+escapeHtml(n.title)+'</div>'
           +(n.desc&&n.desc!==n.title?'<p class="note-detail-desc">'+escapeHtml(n.desc)+'</p>':'')
-          +'<div class="note-detail-author"><img src="'+noteImg(n.author.avatar,80)+'" alt="">'
+          +'<div class="note-detail-author"><img src="'+noteImg(n.author.avatar,64)+'" alt="">'
           +'<span><b>'+escapeHtml(n.author.nickname)+'</b><br>♥ '+fmtCount(n.likedCount)+(n.playCount?' · 播放 '+fmtCount(n.playCount):'')+'</span></div>'
           +songHtml);
         $('noteBack').addEventListener('click',function(){ renderNotes(); });
@@ -2670,7 +2714,7 @@
           html+='<div class="disc-sec-head"><h2>我收藏的歌单</h2></div><div class="hscroll">'
             +mine.map(function(pl){
               var card=pl.online?plCard({id:pl.id,name:pl.name,pic:pl.pic,playCount:0})
-                :'<button class="pl-card" data-local-pl="'+pl.id+'" type="button"><span class="pl-pic"><img class="cover" src="'+picUrl(randomPic(pl.songs,pl.pic),240)+'" alt="" decoding="async" referrerpolicy="no-referrer"></span><p>'+escapeHtml(pl.name)+'</p></button>';
+                :'<button class="pl-card" data-local-pl="'+pl.id+'" type="button"><span class="pl-pic"><img class="cover" src="'+picUrl(randomPic(pl.songs,pl.pic),200)+'" alt="" decoding="async" referrerpolicy="no-referrer"></span><p>'+escapeHtml(pl.name)+'</p></button>';
               return '<span class="pl-wrap">'+card+'<button class="pl-del" data-delpl="'+pl.id+'" type="button" title="删除歌单">×</button></span>';
             }).join('')+'</div>';
         }

@@ -57,7 +57,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ========== 工具函数 ==========
 
-const APP_VERSION = '2027.01.01.3';
+const APP_VERSION = '2027.01.01.4';
 function writeJson(res, code, data) {
   const body = Buffer.from(JSON.stringify(data));
   if (body.length > 1024) {
@@ -174,7 +174,51 @@ function fixHttpUrl(value) {
 
 const lyricCache = new Map();
 const imgCache = new Map();
+const imgInflight = new Map();
 const playUrlCache = new Map();
+// 图片代理抓取：同图并发合并、超时兜底、缓存扩到1000张（部署后冷缓存是图片慢的主因之一）
+async function fetchImageCached(imageUrl) {
+  const hit = imgCache.get(imageUrl);
+  if (hit) return hit;
+  if (imgInflight.has(imageUrl)) return imgInflight.get(imageUrl);
+  const job = (async () => {
+    const upstream = await fetch(imageUrl, { headers: { 'User-Agent': UA, Referer: 'https://music.163.com/' }, redirect: 'follow', signal: AbortSignal.timeout(8000) });
+    const ct = upstream.headers.get('content-type') || 'image/jpeg';
+    if (!upstream.ok || !ct.startsWith('image/')) throw new Error('bad image');
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    if (buf.length > 3 * 1024 * 1024) throw new Error('too big');
+    if (imgCache.size > 1000) imgCache.delete(imgCache.keys().next().value);
+    const out = { time: Date.now(), type: ct, buf };
+    imgCache.set(imageUrl, out);
+    return out;
+  })().finally(() => imgInflight.delete(imageUrl));
+  imgInflight.set(imageUrl, job);
+  return job;
+}
+// 后台预热首屏图片：服务端先抓进缓存，手机打开时直接命中，不用等跨境回源
+let warmQueue = [], warmRunning = 0;
+function warmImages(urls) {
+  for (const u of urls || []) {
+    if (u && !imgCache.has(u) && !warmQueue.includes(u)) warmQueue.push(u);
+  }
+  const pump = () => {
+    while (warmRunning < 4 && warmQueue.length) {
+      const u = warmQueue.shift(); warmRunning++;
+      fetchImageCached(u).catch(() => {}).finally(() => { warmRunning--; pump(); });
+    }
+  };
+  pump();
+}
+function thumbUrl(pic, size) {
+  if (!pic) return '';
+  const u = String(pic).split('?')[0];
+  return (u.includes('music.126.net') || u.includes('music.163.com')) ? u + '?param=' + size + 'y' + size : '';
+}
+function noteThumbUrl(pic, w) {
+  if (!pic) return '';
+  const u = String(pic).split('?')[0];
+  return u + '?imageView&thumbnail=' + w + 'x0&type=webp&quality=75';
+}
 
 function md5Hex(str) { return crypto.createHash('md5').update(String(str)).digest('hex'); }
 
@@ -421,25 +465,30 @@ async function resolvePlayUrl(songId, quality, name, artist, duration, clientIp,
 }
 
 async function neteaseFreeUrl(songId) {
-  // 未登录时按歌曲ID取网易云免费直链（免费歌能播；会员歌接口不给链，返回空）。
-  // 旧版回退 outer 外链，会员歌外链实际返回 HTML 错误页，浏览器当音频加载必失败、
-  // 还连环自动跳歌，所以绝不再把外链当播放地址下发。
+  // 未登录按歌曲ID取免费直链，四路并行竞速取最快（旧版串行，失败时要等两轮超时）。
+  // 会员歌未登录四路都不给链（2027-01-01实测），返回空由前端停下提示，绝不下发外链错误页。
   const ids = encodeURIComponent('[' + songId + ']');
   const urls = [
+    `https://interface.music.163.com/api/song/enhance/player/url/v1?ids=${ids}&level=exhigh&encodeType=mp3`,
     `https://music.163.com/api/song/enhance/player/url?id=${encodeURIComponent(songId)}&ids=${ids}&br=320000`,
     `https://interface.music.163.com/api/song/enhance/player/url/v1?ids=${ids}&level=standard&encodeType=mp3`,
+    `https://music.163.com/api/song/enhance/player/url?id=${encodeURIComponent(songId)}&ids=${ids}&br=128000`,
   ];
-  for (const u of urls) {
-    try {
-      const resp = await neFetch(u, { headers: {} }, 4500);
-      const data = await resp.json().catch(() => ({}));
-      const item = data && Array.isArray(data.data) ? data.data[0] : null;
-      if (item && item.id != null && String(item.id) !== String(songId)) continue;
-      const url = fixHttpUrl((item && item.url) || '');
-      if (url && url.startsWith('http')) return url.split('?')[0];
-    } catch {}
-  }
-  return '';
+  const tryOne = async (u) => {
+    const resp = await neFetch(u, { headers: {} }, 4000);
+    const data = await resp.json().catch(() => ({}));
+    const item = data && Array.isArray(data.data) ? data.data[0] : null;
+    if (item && item.id != null && String(item.id) !== String(songId)) return '';
+    const url = fixHttpUrl((item && item.url) || '');
+    return url && url.startsWith('http') ? url.split('?')[0] : '';
+  };
+  return new Promise((resolve) => {
+    let pending = urls.length, done = false;
+    urls.forEach((u) => tryOne(u).then((url) => {
+      if (url && !done) { done = true; resolve(url); }
+      else if (--pending === 0 && !done) resolve('');
+    }).catch(() => { if (--pending === 0 && !done) resolve(''); }));
+  });
 }
 async function resolvePlayUrlUncached(songId, quality, name, artist, duration, clientIp) {
   // 只用网易云源、按歌曲ID取链（id 校验，原唱优先，绝不用翻唱顶替）：
@@ -526,7 +575,7 @@ async function searchNeteaseCS(keyword, offset = 0) {
     'https://music.163.com/api/cloudsearch/pc?s=' +
     encodeURIComponent(keyword) +
     '&type=1&limit=100&offset=' + offset;
-  const data = await getJson(url, { headers: NETEASE_HEADERS, timeout: 4000 });
+  const data = await neJson(url);
   const songs = data && data.result && Array.isArray(data.result.songs) ? data.result.songs : [];
   return songs.map((item) => {
     const al = item.al || {};
@@ -557,9 +606,9 @@ async function searchSongs(keyword) {
   const isMatch = (s) => (s.name || '').toLowerCase().includes(kwLower) || (s.artist || '').toLowerCase().includes(kwLower);
 
   // 并行拉取 3 页，速度提升 3 倍
-  const baseUrl = 'https://music.163.com/api/cloudsearch/pc?type=1&s=' + encodeURIComponent(kw) + '&limit=100';
-  const pages = await Promise.all([0, 100, 200].map((offset) =>
-    getJson(baseUrl + '&offset=' + offset, { headers: neAuthHeaders(), timeout: 6000 }).catch(() => null)
+  const baseUrl = 'https://music.163.com/api/cloudsearch/pc?type=1&s=' + encodeURIComponent(kw) + '&limit=60';
+  const pages = await Promise.all([0, 60].map((offset) =>
+    neJson(baseUrl + '&offset=' + offset).catch(() => null)
   ));
 
   const results = [];
@@ -592,8 +641,10 @@ async function searchSongs(keyword) {
     }
   }
 
-  if (searchCache.size > 200) { const first = searchCache.keys().next().value; searchCache.delete(first); }
-  searchCache.set(kw, { time: Date.now(), songs: results });
+  if (results.length) { // 空结果不缓存，防接口抖动毒化5分钟搜不到歌
+    if (searchCache.size > 200) { const first = searchCache.keys().next().value; searchCache.delete(first); }
+    searchCache.set(kw, { time: Date.now(), songs: results });
+  }
 
   return results;
 }
@@ -601,9 +652,8 @@ async function searchSongs(keyword) {
 // ========== 歌单（网易云，GD 不支持） ==========
 
 async function playlistSongs(pid) {
-  const data = await getJson(
-    `https://music.163.com/api/v6/playlist/detail?id=${encodeURIComponent(pid)}&n=1000`,
-    { headers: NETEASE_HEADERS, timeout: 10000 }
+  const data = await neJson(
+    `https://music.163.com/api/v6/playlist/detail?id=${encodeURIComponent(pid)}&n=1000`
   );
   const tracks = (data && data.playlist && Array.isArray(data.playlist.tracks)) ? data.playlist.tracks : [];
   return tracks.map((item) => {
@@ -634,13 +684,25 @@ async function neJson(url, headers) {
   return resp.json().catch(() => ({}));
 }
 const discoverCache = new Map();
+const cachedJsonInflight = new Map();
 async function cachedJson(key, ttl, loader) {
   const hit = discoverCache.get(key);
-  if (hit && Date.now() - hit.time < ttl) return hit.data;
-  const data = await loader();
-  if (discoverCache.size > 100) discoverCache.delete(discoverCache.keys().next().value);
-  discoverCache.set(key, { time: Date.now(), data });
-  return data;
+  const refresh = () => {
+    if (cachedJsonInflight.has(key)) return cachedJsonInflight.get(key);
+    const job = loader().then((data) => {
+      if (discoverCache.size > 100) discoverCache.delete(discoverCache.keys().next().value);
+      discoverCache.set(key, { time: Date.now(), data });
+      return data;
+    }).finally(() => cachedJsonInflight.delete(key));
+    cachedJsonInflight.set(key, job);
+    return job;
+  };
+  if (hit) {
+    // stale-while-revalidate：先返缓存秒开，过期后后台刷新，下次就是新的
+    if (Date.now() - hit.time >= ttl) refresh().catch(() => {});
+    return hit.data;
+  }
+  return refresh();
 }
 function mapPlaylistCard(item) {
   return {
@@ -671,7 +733,7 @@ async function toplistFirstCover(id) {
   } catch { return null; }
 }
 async function discoverData() {
-  return cachedJson('discover', 30 * 60 * 1000, async () => {
+  return cachedJson('discover', 10 * 60 * 1000, async () => {
     const [playlists, toplists, artists, newsongs, daily] = await Promise.all([
       neJson('https://music.163.com/api/personalized/playlist?limit=18').catch(() => ({})),
       neJson('https://music.163.com/api/toplist').catch(() => ({})),
@@ -685,8 +747,14 @@ async function discoverData() {
       const first = await toplistFirstCover(card.id);
       if (first && first.pic) { card.pic = first.pic; card.covers = first.covers || [first.pic]; card.topSong = first.topSong; }
     }));
+    const outPlaylists = ((playlists && playlists.result) || []).map(mapPlaylistCard).filter((x) => x.id && x.name);
+    warmImages([
+      ...outPlaylists.slice(0, 10).map((x) => thumbUrl(x.pic, 200)),
+      ...chartCards.slice(0, 8).map((x) => thumbUrl(x.pic, 200)),
+      ...((daily || []).slice(0, 8).map((x) => thumbUrl(x.pic, 100))),
+    ]);
     return {
-      playlists: ((playlists && playlists.result) || []).map(mapPlaylistCard).filter((x) => x.id && x.name),
+      playlists: outPlaylists,
       toplists: chartCards,
       artists: ((artists && artists.artists) || []).map((a) => ({
         id: String(a.id), name: String(a.name || ''),
@@ -830,8 +898,28 @@ function eapiParams(url, obj) {
   return Buffer.concat([cipher.update(data, 'utf8'), cipher.final()]).toString('hex').toUpperCase();
 }
 let notesCache = { time: 0, data: null };
+let notesInflight = null;
 async function fetchNotes(force) {
-  if (!force && notesCache.data && Date.now() - notesCache.time < 45 * 1000) return notesCache.data;
+  if (notesCache.data && !force) {
+    // 先返缓存秒开，超过45秒后台刷新保实时；刷新按钮 force 才等新数据
+    if (Date.now() - notesCache.time >= 45 * 1000) fetchNotesFresh().catch(() => {});
+    return notesCache.data;
+  }
+  if (force && notesCache.data) {
+    // 强制刷新最多等6秒，超时先给缓存、后台继续拉，不让手机干等
+    return Promise.race([
+      fetchNotesFresh().catch(() => notesCache.data),
+      new Promise((r) => setTimeout(() => r(notesCache.data), 6000)),
+    ]);
+  }
+  return fetchNotesFresh();
+}
+async function fetchNotesFresh() {
+  if (notesInflight) return notesInflight;
+  notesInflight = fetchNotesUpstream().finally(() => { notesInflight = null; });
+  return notesInflight;
+}
+async function fetchNotesUpstream() {
   const apiPath = '/api/mlog/rcmd/feed/list';
   const payload = { id: 0, type: 2, rcmdType: 0, limit: 30, extInfo: '{}' };
   const resp = await fetch('https://interface.music.163.com/eapi/mlog/rcmd/feed/list', {
@@ -843,7 +931,7 @@ async function fetchNotes(force) {
       Cookie: 'os=android; appver=8.10.81; channel=netease',
     },
     body: 'params=' + encodeURIComponent(eapiParams(apiPath, payload)),
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(8000),
   });
   const json = await resp.json().catch(() => null);
   const feeds = (json && json.data && json.data.feeds) || [];
@@ -882,6 +970,7 @@ async function fetchNotes(force) {
   if (!notes.length) throw new Error('笔记数据为空');
   const out = { notes, updatedAt: Date.now() };
   notesCache = { time: Date.now(), data: out };
+  warmImages(notes.slice(0, 14).map((n) => noteThumbUrl(n.cover, 300)));
   return out;
 }
 
@@ -1060,22 +1149,10 @@ async function handleApi(req, res, pathname, query) {
       res.end('bad url');
       return true;
     }
-    const hit = imgCache.get(imageUrl);
-    if (hit && Date.now() - hit.time < 86400000) {
+    try {
+      const hit = await fetchImageCached(imageUrl);
       res.writeHead(200, { ...CORS, 'Content-Type': hit.type, 'Content-Length': hit.buf.length, 'Cache-Control': 'public, max-age=604800, immutable' });
       res.end(hit.buf);
-      return true;
-    }
-    try {
-      const upstream = await fetch(imageUrl, { headers: { 'User-Agent': UA, Referer: 'https://music.163.com/' }, redirect: 'follow' });
-      const ct = upstream.headers.get('content-type') || 'image/jpeg';
-      if (!upstream.ok || !ct.startsWith('image/')) throw new Error('bad image');
-      const buf = Buffer.from(await upstream.arrayBuffer());
-      if (buf.length > 3 * 1024 * 1024) throw new Error('too big');
-      if (imgCache.size > 300) imgCache.delete(imgCache.keys().next().value);
-      imgCache.set(imageUrl, { time: Date.now(), type: ct, buf });
-      res.writeHead(200, { ...CORS, 'Content-Type': ct, 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=604800, immutable' });
-      res.end(buf);
     } catch {
       if (!res.headersSent) { res.writeHead(502, CORS); res.end('图片加载失败'); }
     }
@@ -1223,3 +1300,6 @@ http
   .listen(PORT, () => {
     console.log(`小源音乐已启动：http://localhost:${PORT}`);
   });
+// 启动预热：发现页+笔记+首屏图片先抓进缓存，第一位打开的人不用等冷启动回源
+setTimeout(() => { discoverData().catch(() => {}); fetchNotesFresh().catch(() => {}); }, 1500);
+setInterval(() => { fetchNotesFresh().catch(() => {}); }, 90 * 1000).unref?.();
